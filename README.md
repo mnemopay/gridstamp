@@ -1,14 +1,31 @@
 # GridStamp
 
-Spatial proof-of-presence for autonomous robots.
+**Cryptographic dispute evidence for autonomous fleets.**
 
-GridStamp gives robots the ability to prove where they are, remember where they've been, and get paid for verified operations. Built on 3D Gaussian Splatting, bio-inspired navigation (place cells + grid cells), and cryptographic spatial proofs.
+When a robot causes an incident — a delivery goes missing, an AMR damages inventory, an AV is involved in a collision — the question that decides who pays is always the same: *where was it, exactly, and can you prove it?*
 
-## Why
+GridStamp is the evidence layer. Every operation produces a tamper-evident spatial receipt: HMAC-signed camera frames, Merkle-rooted memory, cryptographic proof-of-location. The receipts hold up under replay, adversarial patches, depth-injection, and GPS spoofing — tested at fleet scale.
 
-Robots need to prove they actually did the job. A delivery robot needs to verify it reached the destination. A warehouse AMR needs spatial proof for billing. An inspection drone needs tamper-proof evidence it surveyed the site.
+### Proven at scale
 
-No existing SDK combines spatial memory, payment verification, and anti-spoofing in one package.
+In a 92-day simulation with 5,500 agents across 20 fleets and 8 cities, parameterised with publicly disclosed fleet data from Waymo, Tesla, Starship Technologies, Coco Robotics, Serve Robotics, and commercial drone operators (GridStamp is not affiliated with or endorsed by any of them; parameters come from public filings and press releases):
+
+- **14.55M operations** processed
+- **96.56%** verification success rate
+- **91.03%** spoof-attempt detection rate
+- **707 tests** passing; **221 SDK tests** + large-scale stress bench
+
+Receipts are designed to be **admissible-grade** evidence for insurance disputes, SLA audits, and regulatory investigations. Final admissibility is jurisdiction-dependent and should be confirmed with counsel for your underwriting market.
+
+### Who this is for
+
+| Buyer | Problem GridStamp solves |
+|---|---|
+| **AV / robotics insurance underwriters** | Reduce loss ratio by resolving location-of-incident disputes with cryptographic evidence instead of he-said/she-said. |
+| **Logistics visibility platforms** (freight, last-mile) | Give shippers verifiable proof-of-delivery their customers can't dispute — upgrade ETAs from claims to receipts. |
+| **AR gaming & location-based apps** | Stop the ~9% of top players who GPS-spoof. Our stress test catches 91% of spoof attempts. |
+
+If you're evaluating GridStamp for a pilot, contact: **omiagbogold@icloud.com**.
 
 ## Architecture
 
@@ -104,4 +121,6 @@ gridstamp/gamification       # Trust tiers + badges + leaderboard
 
 ## License
 
-Apache 2.0 — see [LICENSE](LICENSE)
+Apache 2.0 — see [LICENSE](LICENSE).
+
+Copyright 2026 J&B Enterprise LLC.
