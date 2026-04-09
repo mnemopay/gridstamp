@@ -1,0 +1,424 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <title>GridStamp — Cryptographic dispute evidence for autonomous fleets</title>
+  <meta name="description" content="Tamper-proof spatial receipts for AV insurance, logistics proof-of-delivery, and AR anti-cheat. 91% spoof detection. Proven at 5,500-agent fleet scale."/>
+  <meta name="author" content="Jerry Omiagbo"/>
+  <meta property="og:title" content="GridStamp — Cryptographic dispute evidence for autonomous fleets"/>
+  <meta property="og:description" content="Tamper-proof spatial receipts. 14.55M ops tested. 96.56% verification. 91.03% spoof detection."/>
+  <meta property="og:type" content="website"/>
+  <meta property="og:url" content="https://gridstamp.io"/>
+  <meta name="twitter:card" content="summary_large_image"/>
+  <link rel="canonical" href="https://gridstamp.io/"/>
+  <style>
+    :root {
+      --bg: #06080f;
+      --panel: #0d1122;
+      --panel2: #141a36;
+      --border: #1e2540;
+      --text: #e8ebf5;
+      --muted: #8f97b6;
+      --accent: #22d3ee;
+      --accent2: #7c5cff;
+      --green: #34e29a;
+      --amber: #f5b041;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, system-ui, sans-serif;
+      background:
+        radial-gradient(1200px 900px at 10% -20%, rgba(34,211,238,0.12), transparent),
+        radial-gradient(1000px 700px at 95% 0%, rgba(124,92,255,0.14), transparent),
+        var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      -webkit-font-smoothing: antialiased;
+      line-height: 1.55;
+    }
+    .wrap { max-width: 1100px; margin: 0 auto; padding: 0 24px; }
+
+    /* Nav */
+    nav {
+      padding: 22px 0;
+      border-bottom: 1px solid rgba(30, 37, 64, 0.5);
+      backdrop-filter: blur(6px);
+      position: sticky;
+      top: 0;
+      z-index: 10;
+      background: rgba(6, 8, 15, 0.6);
+    }
+    nav .wrap { display: flex; justify-content: space-between; align-items: center; }
+    .logo { font-weight: 800; font-size: 1.2rem; letter-spacing: -0.01em; }
+    .logo span { background: linear-gradient(90deg, var(--accent), var(--accent2)); -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text; }
+    nav .links { display: flex; gap: 24px; align-items: center; font-size: 0.95rem; }
+    nav .links a { color: var(--muted); text-decoration: none; }
+    nav .links a:hover { color: var(--text); }
+    .btn {
+      display: inline-block;
+      padding: 12px 22px;
+      border-radius: 10px;
+      font-weight: 700;
+      text-decoration: none;
+      font-size: 0.95rem;
+      transition: transform 0.1s;
+    }
+    .btn-primary {
+      background: linear-gradient(90deg, var(--accent), var(--accent2));
+      color: #05070f;
+    }
+    .btn-primary:hover { transform: translateY(-1px); }
+    .btn-ghost { color: var(--text); border: 1px solid var(--border); }
+
+    /* Hero */
+    .hero { padding: 100px 0 80px; }
+    .hero .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 14px;
+      border-radius: 999px;
+      background: rgba(34, 211, 238, 0.12);
+      border: 1px solid rgba(34, 211, 238, 0.3);
+      color: var(--accent);
+      font-size: 0.85rem;
+      font-weight: 600;
+      margin-bottom: 24px;
+    }
+    .hero .badge .dot {
+      width: 6px; height: 6px; border-radius: 50%;
+      background: var(--green);
+      animation: pulse 2s infinite;
+    }
+    @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.4} }
+    .hero h1 {
+      font-size: 3.4rem;
+      line-height: 1.08;
+      margin: 0 0 24px;
+      max-width: 900px;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+    }
+    .hero h1 .gradient {
+      background: linear-gradient(90deg, var(--accent), var(--accent2));
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+    }
+    .hero p.sub {
+      font-size: 1.2rem;
+      color: var(--muted);
+      max-width: 720px;
+      margin: 0 0 36px;
+    }
+    .hero-actions { display: flex; gap: 14px; flex-wrap: wrap; }
+    @media (max-width: 680px) { .hero h1 { font-size: 2.2rem; } }
+
+    /* Stats */
+    .stats {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 16px;
+      margin: 40px 0 80px;
+    }
+    @media (max-width: 800px) { .stats { grid-template-columns: repeat(2, 1fr); } }
+    .stat {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 24px;
+    }
+    .stat .num {
+      font-size: 2rem;
+      font-weight: 800;
+      background: linear-gradient(90deg, var(--accent), var(--accent2));
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+      font-variant-numeric: tabular-nums;
+    }
+    .stat .label { color: var(--muted); font-size: 0.88rem; margin-top: 4px; }
+
+    /* Sections */
+    section.block { padding: 80px 0; }
+    h2.section {
+      font-size: 2rem;
+      font-weight: 800;
+      margin: 0 0 16px;
+      letter-spacing: -0.01em;
+    }
+    p.section-lead {
+      color: var(--muted);
+      font-size: 1.1rem;
+      max-width: 720px;
+      margin: 0 0 48px;
+    }
+
+    /* Buyer cards */
+    .buyers { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; }
+    @media (max-width: 900px) { .buyers { grid-template-columns: 1fr; } }
+    .buyer {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 28px;
+      transition: transform 0.15s, border-color 0.15s;
+    }
+    .buyer:hover { transform: translateY(-2px); border-color: var(--accent); }
+    .buyer .tag {
+      font-size: 0.78rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--accent);
+      margin-bottom: 14px;
+    }
+    .buyer h3 { font-size: 1.3rem; margin: 0 0 12px; font-weight: 700; }
+    .buyer p { color: var(--muted); font-size: 0.96rem; margin: 0 0 20px; }
+    .buyer .price {
+      font-size: 0.88rem;
+      color: var(--text);
+      font-weight: 600;
+      padding-top: 16px;
+      border-top: 1px solid var(--border);
+    }
+    .buyer a.cta {
+      display: block;
+      margin-top: 14px;
+      color: var(--accent);
+      text-decoration: none;
+      font-weight: 600;
+      font-size: 0.92rem;
+    }
+
+    /* Proof block */
+    .proof {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 40px;
+    }
+    .proof table { width: 100%; border-collapse: collapse; font-size: 0.98rem; }
+    .proof td { padding: 14px 0; border-bottom: 1px solid var(--border); }
+    .proof tr:last-child td { border-bottom: none; }
+    .proof td:last-child { text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--text); }
+    .proof td:first-child { color: var(--muted); }
+
+    /* How it works */
+    .how {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 20px;
+    }
+    @media (max-width: 900px) { .how { grid-template-columns: 1fr; } }
+    .how-item {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 28px;
+    }
+    .how-item .step {
+      font-size: 0.82rem;
+      font-weight: 700;
+      color: var(--accent);
+      letter-spacing: 0.08em;
+    }
+    .how-item h4 { font-size: 1.15rem; margin: 10px 0 12px; font-weight: 700; }
+    .how-item p { color: var(--muted); font-size: 0.94rem; margin: 0; }
+
+    /* Honest */
+    .honest {
+      background: var(--panel2);
+      border: 1px solid var(--border);
+      border-left: 3px solid var(--amber);
+      border-radius: 6px;
+      padding: 28px;
+      max-width: 900px;
+    }
+    .honest h3 { margin: 0 0 12px; color: var(--amber); font-size: 1rem; text-transform: uppercase; letter-spacing: 0.06em; }
+    .honest ul { color: var(--muted); margin: 0; padding-left: 20px; }
+    .honest li { margin-bottom: 10px; }
+
+    /* CTA */
+    .cta-block {
+      background: linear-gradient(135deg, var(--panel) 0%, var(--panel2) 100%);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 56px;
+      text-align: center;
+    }
+    .cta-block h2 { font-size: 2.2rem; margin: 0 0 16px; font-weight: 800; }
+    .cta-block p { color: var(--muted); font-size: 1.08rem; max-width: 600px; margin: 0 auto 32px; }
+    .cta-block .btns { display: flex; gap: 14px; justify-content: center; flex-wrap: wrap; }
+
+    /* Footer */
+    footer {
+      padding: 50px 0 80px;
+      border-top: 1px solid var(--border);
+      margin-top: 40px;
+      color: var(--muted);
+      font-size: 0.9rem;
+    }
+    footer .wrap { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 14px; }
+    footer a { color: var(--muted); text-decoration: none; margin-left: 20px; }
+    footer a:hover { color: var(--text); }
+  </style>
+</head>
+<body>
+
+<nav>
+  <div class="wrap">
+    <div class="logo">Grid<span>Stamp</span></div>
+    <div class="links">
+      <a href="#buyers">Who it's for</a>
+      <a href="#proof">Proof</a>
+      <a href="#how">How it works</a>
+      <a href="https://github.com/mnemopay/gridstamp">GitHub</a>
+      <a class="btn btn-primary" href="mailto:omiagbogold@icloud.com?subject=GridStamp%20Pilot%20Inquiry">Book a call</a>
+    </div>
+  </div>
+</nav>
+
+<!-- Hero -->
+<section class="hero">
+  <div class="wrap">
+    <div class="badge"><span class="dot"></span> Shipping · v1.0.0 on npm</div>
+    <h1>Cryptographic dispute evidence for <span class="gradient">autonomous fleets</span>.</h1>
+    <p class="sub">When a robot causes an incident, the question is always the same: <em>where was it, exactly, and can you prove it?</em> GridStamp is the evidence layer. Tamper-proof spatial receipts that hold up under GPS spoofing, replay, and adversarial attack.</p>
+    <div class="hero-actions">
+      <a class="btn btn-primary" href="mailto:omiagbogold@icloud.com?subject=GridStamp%20Pilot%20Inquiry">Book a 30-min call</a>
+      <a class="btn btn-ghost" href="https://www.npmjs.com/package/gridstamp">npm install gridstamp</a>
+    </div>
+
+    <div class="stats">
+      <div class="stat"><div class="num">14.55M</div><div class="label">Operations stress-tested</div></div>
+      <div class="stat"><div class="num">96.56%</div><div class="label">Verification success rate</div></div>
+      <div class="stat"><div class="num">91.03%</div><div class="label">Spoof detection rate</div></div>
+      <div class="stat"><div class="num">&lt;5 ms</div><div class="label">Verify latency (offline)</div></div>
+    </div>
+  </div>
+</section>
+
+<!-- Buyers -->
+<section class="block" id="buyers">
+  <div class="wrap">
+    <h2 class="section">Who this is for</h2>
+    <p class="section-lead">GridStamp is sold to the person who writes the check when something goes wrong — not to the roboticist who wrote the code.</p>
+
+    <div class="buyers">
+      <div class="buyer">
+        <div class="tag">Insurance</div>
+        <h3>AV &amp; robotics underwriters</h3>
+        <p>Reduce loss ratio by resolving location-of-incident disputes with cryptographic evidence instead of he-said / she-said. Lower your uncertainty tax.</p>
+        <div class="price">Pilot: $5,000/mo · 3 months</div>
+        <a class="cta" href="mailto:omiagbogold@icloud.com?subject=GridStamp%20for%20Insurance">Read the insurance one-pager →</a>
+      </div>
+      <div class="buyer">
+        <div class="tag">Logistics</div>
+        <h3>Visibility platforms &amp; freight</h3>
+        <p>Give your shippers cryptographic proof-of-delivery they can verify offline. Upgrade ETAs from claims to receipts. Resell as a "Verified Visibility" tier.</p>
+        <div class="price">Pilot: $2,500/mo · 3 months</div>
+        <a class="cta" href="mailto:omiagbogold@icloud.com?subject=GridStamp%20for%20Logistics">Read the logistics one-pager →</a>
+      </div>
+      <div class="buyer">
+        <div class="tag">Gaming</div>
+        <h3>AR &amp; location-based apps</h3>
+        <p>Catch the ~9% of top players who GPS-spoof. 91% spoof detection at &lt;0.5% false-positive rate. Stop tournament prize leakage and whale churn.</p>
+        <div class="price">Pilot: $2,500/mo · 3 months</div>
+        <a class="cta" href="mailto:omiagbogold@icloud.com?subject=GridStamp%20for%20Gaming">Read the gaming one-pager →</a>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- Proof -->
+<section class="block" id="proof">
+  <div class="wrap">
+    <h2 class="section">Proven at fleet scale</h2>
+    <p class="section-lead">92-day simulation parameterised with public Waymo, Tesla, Starship, Coco Robotics, Serve Robotics, and commercial drone fleet data. Reproducible from the open-source stress bench.</p>
+    <div class="proof">
+      <table>
+        <tr><td>Agents simulated</td><td>5,500</td></tr>
+        <tr><td>Fleets</td><td>20 (AV / AMR / drone / delivery robot)</td></tr>
+        <tr><td>Cities</td><td>8</td></tr>
+        <tr><td>Operations processed</td><td>14,554,382</td></tr>
+        <tr><td>Verification success rate</td><td>96.56%</td></tr>
+        <tr><td>Spoof-attempt detection rate</td><td>91.03%</td></tr>
+        <tr><td>Median receipt verification latency</td><td>&lt;5 ms</td></tr>
+        <tr><td>Unit + integration tests passing</td><td>221</td></tr>
+        <tr><td>License</td><td>Apache 2.0</td></tr>
+      </table>
+    </div>
+  </div>
+</section>
+
+<!-- How -->
+<section class="block" id="how">
+  <div class="wrap">
+    <h2 class="section">How the receipts work</h2>
+    <p class="section-lead">Three layers, cryptographically isolated. Every operation produces a receipt your counterparty can verify offline — no dependency on GridStamp's servers.</p>
+    <div class="how">
+      <div class="how-item">
+        <div class="step">STEP 1</div>
+        <h4>Signed capture</h4>
+        <p>Every camera frame is HMAC-SHA256 signed at capture time. Monotonic sequence numbers prevent replay. Any post-hoc edit invalidates the signature.</p>
+      </div>
+      <div class="how-item">
+        <div class="step">STEP 2</div>
+        <h4>Merkle-rooted memory</h4>
+        <p>The full operation history is committed into a Merkle tree. Tamper with any point in the history and the root changes — detection is instant.</p>
+      </div>
+      <div class="how-item">
+        <div class="step">STEP 3</div>
+        <h4>Proof-of-location</h4>
+        <p>SSIM + LPIPS + depth comparison against trusted landmarks. The camera has to actually see the place, not just claim a GPS coordinate.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- Honest -->
+<section class="block">
+  <div class="wrap">
+    <h2 class="section">What we're honest about</h2>
+    <div class="honest">
+      <h3>Risks we disclose to every pilot</h3>
+      <ul>
+        <li><strong>Jurisdictional admissibility varies.</strong> We claim "audit-grade" and "dispute-resolution-grade," not "court-admissible in all US states." Counsel review is part of every pilot.</li>
+        <li><strong>First-mover reference risk.</strong> Until a receipt is challenged in a real dispute, we can't point to precedent. Your reputation is what makes the first syndicate comfortable.</li>
+        <li><strong>Receipt storage is non-trivial.</strong> ~8KB each. Rollup proofs bring long-term storage down, but it's a design conversation we have early.</li>
+        <li><strong>Founder-led support.</strong> There is no support team yet. Jerry answers. This is a feature for pilots and a risk at scale.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- CTA -->
+<section class="block">
+  <div class="wrap">
+    <div class="cta-block">
+      <h2>Want to see the receipts?</h2>
+      <p>30-minute call, no pitch deck. I show you a spoofed incident being caught live and a receipt verifying offline. If the math works for your book, we talk about a pilot.</p>
+      <div class="btns">
+        <a class="btn btn-primary" href="mailto:omiagbogold@icloud.com?subject=GridStamp%20Demo%20Request&body=Hi%20Jerry%20-%20interested%20in%20a%20GridStamp%20demo.%20My%20use%20case%20is%20%5B%20%5D.%20Available%20%5B%20%5D.">Email omiagbogold@icloud.com</a>
+        <a class="btn btn-ghost" href="https://github.com/mnemopay/gridstamp">View on GitHub</a>
+      </div>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap">
+    <div>© 2026 GridStamp · Built by Jerry Omiagbo · Apache 2.0</div>
+    <div>
+      <a href="https://github.com/mnemopay/gridstamp">GitHub</a>
+      <a href="https://www.npmjs.com/package/gridstamp">npm</a>
+      <a href="mailto:omiagbogold@icloud.com">Contact</a>
+    </div>
+  </div>
+</footer>
+
+</body>
+</html>

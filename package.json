@@ -1,7 +1,7 @@
 {
   "name": "gridstamp",
   "version": "1.0.0",
-  "description": "Spatial proof-of-presence for autonomous robots. Prove location, build trust, get paid. 3DGS + place cells + cryptographic verification.",
+  "description": "Cryptographic dispute evidence for autonomous fleets. Tamper-evident spatial receipts for AV insurance, logistics proof-of-delivery, and AR anti-cheat. 91% spoof detection in stress tests at fleet scale.",
   "type": "module",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
@@ -46,20 +46,25 @@
     "clean": "rm -rf dist",
     "prepublishOnly": "npm run clean && npm run build && npm run test"
   },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
   "keywords": [
     "gridstamp",
+    "dispute-evidence",
     "spatial-proof",
     "proof-of-presence",
-    "robotics",
-    "spatial-memory",
-    "3d-gaussian-splatting",
-    "payment-verification",
-    "autonomous-robots",
-    "place-cells",
-    "grid-cells",
-    "anti-spoofing",
-    "trust-tiers",
-    "fleet-management"
+    "proof-of-delivery",
+    "av-insurance",
+    "robotics-insurance",
+    "fleet-telematics",
+    "gps-spoofing",
+    "anti-cheat",
+    "logistics-visibility",
+    "autonomous-fleets",
+    "cryptographic-receipts",
+    "merkle-evidence"
   ],
   "author": "Jerry Omiagbo <omiagbogold@icloud.com>",
   "license": "Apache-2.0",
