@@ -5,8 +5,8 @@
 **Cost:** Free
 **Why:** HSB is Munich Re's sensor/IoT specialist. They already underwrite equipment-breakdown policies; robotics is a natural extension. Closer to an operating partnership than an accelerator.
 
-**Contact vector:** HSB Applied Technology Solutions team · LinkedIn for VP Innovation
-**Status:** SEND-READY (post-legal-sweep 2026-04-09) — needs a named contact (LinkedIn research) before firing
+**Contact vector:** John B. Riggs — CTO & SVP, Applied Technology Solutions, HSB (LinkedIn: linkedin.com/in/jbriii). No public email for an SVP; LinkedIn InMail or a warm intro through Munich Re HSB's ATS team is the right channel.
+**Status:** SEND-READY via LinkedIn (post-legal-sweep 2026-04-09). Backup channel: `info@hsb-ats.com` generic inbox at hsb-ats.com if LinkedIn InMail doesn't land within 7 days.
 **Owner:** Jerry Omiagbo (jeremiah@getbizsuite.com)
 **Entity:** J&B Enterprise LLC, a Texas LLC, d/b/a GridStamp
 
@@ -20,7 +20,7 @@
 
 ## Email body (v1)
 
-Hi [name],
+Hi John,
 
 I'm reaching out because HSB is one of the few carriers with the sensor-underwriting DNA to actually appreciate what GridStamp does — and because robotics liability is a risk class that's going to need the evidence infrastructure we've built.
 
