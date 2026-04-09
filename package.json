@@ -64,7 +64,7 @@
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
-    "url": "https://github.com/t49qnsx7qt-kpanks/gridstamp"
+    "url": "https://github.com/mnemopay/gridstamp"
   },
   "engines": {
     "node": ">=20.0.0"
