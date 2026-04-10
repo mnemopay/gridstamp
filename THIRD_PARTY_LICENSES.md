@@ -59,8 +59,11 @@ obtain one.
 
 ## Runtime dependencies
 
-GridStamp has **no runtime dependencies** beyond Node.js >= 20 and the TypeScript
-standard library. All runtime code is written in TypeScript and shipped as ESM.
+GridStamp has three runtime dependencies, all under permissive licenses:
+
+- `merkletreejs` — MIT (for Merkle tree integrity verification)
+- `sharp` — Apache 2.0 (for image processing in frame capture)
+- `ssim.js` — MIT (for structural similarity comparison in spatial verification)
 
 Development-only dependencies (used during build and test, not shipped to
 users) are listed in `package.json` under `devDependencies`. Each is under a
