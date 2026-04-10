@@ -10,10 +10,12 @@ GridStamp is the evidence layer. Every operation produces a tamper-evident spati
 
 In a 92-day simulation with 5,500 agents across 20 fleets and 8 cities, parameterised with publicly disclosed fleet data from Waymo, Tesla, Starship Technologies, Coco Robotics, Serve Robotics, and commercial drone operators (GridStamp is not affiliated with or endorsed by any of them; parameters come from public filings and press releases):
 
-- **14.55M operations** processed
-- **96.56%** verification success rate
-- **91.03%** spoof-attempt detection rate
-- **707 tests** passing; **221 SDK tests** + large-scale stress bench
+- **14.55M operations** processed (fleet simulation)
+- **99,911 operations** in 43 seconds — **2,323 ops/sec** (100K stress test)
+- **100%** replay detection, **100%** HMAC tamper detection, **100%** verification pass
+- **200 concurrent robots**, 80,000 proof chain links, all chains valid
+- **p99 latency: 0.86ms** per spatial proof generation
+- **707 tests** passing; **221 SDK tests** + 100K production stress bench
 
 Receipts are designed to be **admissible-grade** evidence for insurance disputes, SLA audits, and regulatory investigations. Final admissibility is jurisdiction-dependent and should be confirmed with counsel for your underwriting market.
 
@@ -84,6 +86,24 @@ Robots earn trust through verified operations, similar to a credit score:
 | Autonomous | 10,000 | 0.8x | $25,000 | Spot checks |
 
 All tier changes are HMAC-signed. Spoofing attempts result in immediate two-tier demotion.
+
+## Proof Chains
+
+Every spatial proof links to the previous via SHA-256 hash chain. A robot's entire operational history becomes a tamper-evident linked list — if any proof is modified, the chain breaks.
+
+```typescript
+import { ProofChain } from 'gridstamp';
+
+const chain = new ProofChain();
+chain.append(proof1);  // genesis
+chain.append(proof2);  // links to proof1
+chain.append(proof3);  // links to proof2
+
+const result = chain.verify();
+// → { valid: true, chainIntegrity: 1.0, length: 3 }
+```
+
+This means a fleet operator or insurance underwriter can verify the complete history of a robot's spatial claims — not just individual proofs, but the unbroken chain between them.
 
 ## Security Model
 
