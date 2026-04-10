@@ -4,10 +4,10 @@
   <meta charset="utf-8"/>
   <meta name="viewport" content="width=device-width, initial-scale=1"/>
   <title>GridStamp — Cryptographic dispute evidence for autonomous fleets</title>
-  <meta name="description" content="Tamper-proof spatial receipts for AV insurance, logistics proof-of-delivery, and AR anti-cheat. 91% spoof detection. Proven at 5,500-agent fleet scale."/>
+  <meta name="description" content="Tamper-proof spatial receipts for AV insurance, logistics proof-of-delivery, and AR anti-cheat. 100% replay detection. 2,323 ops/sec. SHA-256 proof chains. Tested at 200-robot fleet scale."/>
   <meta name="author" content="Jerry Omiagbo"/>
   <meta property="og:title" content="GridStamp — Cryptographic dispute evidence for autonomous fleets"/>
-  <meta property="og:description" content="Tamper-proof spatial receipts. 14.55M ops tested. 96.56% verification. 91.03% spoof detection."/>
+  <meta property="og:description" content="SHA-256 proof chains. 100% replay + tamper detection. 2,323 ops/sec. 200-robot stress tested. Boring infrastructure that proves where your robots were."/>
   <meta property="og:type" content="website"/>
   <meta property="og:url" content="https://gridstamp.io"/>
   <meta name="twitter:card" content="summary_large_image"/>
@@ -284,19 +284,19 @@
 <!-- Hero -->
 <section class="hero">
   <div class="wrap">
-    <div class="badge"><span class="dot"></span> Shipping · v1.0.0 on npm</div>
-    <h1>Cryptographic dispute evidence for <span class="gradient">autonomous fleets</span>.</h1>
-    <p class="sub">When a robot causes an incident, the question is always the same: <em>where was it, exactly, and can you prove it?</em> GridStamp is the evidence layer. Tamper-proof spatial receipts that hold up under GPS spoofing, replay, and adversarial attack.</p>
+    <div class="badge"><span class="dot"></span> v1.1.0 · 100K stress tested</div>
+    <h1>Boring infrastructure that <span class="gradient">proves where your robots were</span>.</h1>
+    <p class="sub">When a robot causes an incident, the question is always the same: <em>where was it, exactly, and can you prove it?</em> GridStamp is the evidence layer. SHA-256 proof chains, HMAC-signed frames, 100% replay detection. Tested at 200 concurrent robots with zero false negatives.</p>
     <div class="hero-actions">
       <a class="btn btn-primary" href="mailto:omiagbogold@icloud.com?subject=GridStamp%20Pilot%20Inquiry">Book a 30-min call</a>
       <a class="btn btn-ghost" href="https://www.npmjs.com/package/gridstamp">npm install gridstamp</a>
     </div>
 
     <div class="stats">
-      <div class="stat"><div class="num">14.55M</div><div class="label">Operations stress-tested</div></div>
-      <div class="stat"><div class="num">96.56%</div><div class="label">Verification success rate</div></div>
-      <div class="stat"><div class="num">91.03%</div><div class="label">Spoof detection rate</div></div>
-      <div class="stat"><div class="num">&lt;5 ms</div><div class="label">Verify latency (offline)</div></div>
+      <div class="stat"><div class="num">100K</div><div class="label">Ops in 43 seconds</div></div>
+      <div class="stat"><div class="num">2,323</div><div class="label">Ops/sec throughput</div></div>
+      <div class="stat"><div class="num">100%</div><div class="label">Replay + tamper detection</div></div>
+      <div class="stat"><div class="num">0.86ms</div><div class="label">p99 proof latency</div></div>
     </div>
   </div>
 </section>
@@ -337,17 +337,20 @@
 <section class="block" id="proof">
   <div class="wrap">
     <h2 class="section">Proven at fleet scale</h2>
-    <p class="section-lead">92-day simulation parameterised with public Waymo, Tesla, Starship, Coco Robotics, Serve Robotics, and commercial drone fleet data. Reproducible from the open-source stress bench.</p>
+    <p class="section-lead">Two independent test suites. A 92-day fleet simulation with public Waymo/Tesla/Starship data. And a 100K production stress test with 200 concurrent robots.</p>
     <div class="proof">
       <table>
-        <tr><td>Agents simulated</td><td>5,500</td></tr>
-        <tr><td>Fleets</td><td>20 (AV / AMR / drone / delivery robot)</td></tr>
-        <tr><td>Cities</td><td>8</td></tr>
-        <tr><td>Operations processed</td><td>14,554,382</td></tr>
-        <tr><td>Verification success rate</td><td>96.56%</td></tr>
-        <tr><td>Spoof-attempt detection rate</td><td>91.03%</td></tr>
-        <tr><td>Median receipt verification latency</td><td>&lt;5 ms</td></tr>
-        <tr><td>Unit + integration tests passing</td><td>221</td></tr>
+        <tr><td>100K stress test — concurrent robots</td><td>200</td></tr>
+        <tr><td>100K stress test — operations</td><td>99,911</td></tr>
+        <tr><td>100K stress test — throughput</td><td>2,323 ops/sec</td></tr>
+        <tr><td>Replay detection</td><td>4,000/4,000 (100%)</td></tr>
+        <tr><td>HMAC tamper detection</td><td>2,000/2,000 (100%)</td></tr>
+        <tr><td>Proof chain verification</td><td>200/200 robots (100%)</td></tr>
+        <tr><td>Proof chain links verified</td><td>80,000</td></tr>
+        <tr><td>p99 proof generation latency</td><td>0.86 ms</td></tr>
+        <tr><td>Fleet simulation — operations</td><td>14,554,382</td></tr>
+        <tr><td>Fleet simulation — agents</td><td>5,500 across 20 fleets, 8 cities</td></tr>
+        <tr><td>Unit + integration tests passing</td><td>221+</td></tr>
         <tr><td>License</td><td>Apache 2.0</td></tr>
       </table>
     </div>
@@ -374,6 +377,11 @@
         <div class="step">STEP 3</div>
         <h4>Proof-of-location</h4>
         <p>SSIM + LPIPS + depth comparison against trusted landmarks. The camera has to actually see the place, not just claim a GPS coordinate.</p>
+      </div>
+      <div class="how-item">
+        <div class="step">STEP 4</div>
+        <h4>SHA-256 proof chain</h4>
+        <p>Every spatial proof links to the previous via hash chain. A robot's complete operational history becomes a tamper-evident linked list an underwriter can verify end-to-end.</p>
       </div>
     </div>
   </div>
