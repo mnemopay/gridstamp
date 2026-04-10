@@ -44,6 +44,7 @@ export type {
   SpatialMetrics,
   VerificationThresholds,
   SpatialProof,
+  ProofChainVerification,
   SpatialSettlement,
   ThreatDetection,
   FrameIntegrity,
@@ -305,7 +306,22 @@ export function createAgent(
       }
 
       const proof = await agent.verifySpatial();
-      return createSettlement(proof, params.amount, params.currency, params.payeeId, proofKey);
+      const settlement = createSettlement(proof, params.amount, params.currency, params.payeeId, proofKey);
+
+      // If a real payment rail is configured, move money after proof verification
+      if (config.paymentRail && settlement.status === 'settled') {
+        const hold = await config.paymentRail.createHold(
+          params.amount,
+          `GridStamp spatial settlement: ${config.robotId} → ${params.payeeId}`,
+          config.robotId,
+        );
+        const capture = await config.paymentRail.capturePayment(hold.externalId, params.amount);
+        (settlement as any).externalPaymentId = capture.externalId;
+        (settlement as any).paymentRail = config.paymentRail.name;
+        (settlement as any).paymentStatus = capture.status;
+      }
+
+      return settlement;
     },
 
     getSpatialCode(): SpatialCode {

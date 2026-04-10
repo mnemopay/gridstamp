@@ -294,6 +294,16 @@ export interface SpatialProof {
   readonly signature: string; // HMAC-SHA256 of proof payload
   readonly nonce: string; // replay prevention
   readonly hardwareAttestation?: string; // device identity
+  readonly prevProofHash?: string; // SHA-256 hash of previous proof in chain
+}
+
+/** Result of proof chain verification */
+export interface ProofChainVerification {
+  readonly valid: boolean;
+  readonly chainLength: number;
+  readonly chainIntegrity: number; // [0,1] — ratio of valid links
+  readonly brokenLinks: readonly number[]; // indices of broken links
+  readonly reason?: string;
 }
 
 /** Payment settlement tied to spatial proof */
@@ -367,6 +377,15 @@ export interface GridStampConfig {
   readonly cameras: readonly CameraConfig[];
   readonly hmacSecret: string; // MUST be provided, no defaults
   readonly verificationThresholds?: Partial<VerificationThresholds>;
+  /** Optional payment rail for real settlement (Stripe, Paystack, Lightning).
+   *  When provided, settle() moves real money after spatial proof verification.
+   *  Without it, settle() records the settlement locally but doesn't move funds. */
+  readonly paymentRail?: {
+    readonly name: string;
+    createHold(amount: number, reason: string, agentId: string, opts?: Record<string, unknown>): Promise<{ externalId: string; status: string }>;
+    capturePayment(externalId: string, amount: number): Promise<{ externalId: string; status: string }>;
+    reversePayment(externalId: string, amount: number): Promise<{ externalId: string; status: string }>;
+  };
   readonly memoryConfig?: {
     readonly shortTermTTL?: number; // ms, default 30000
     readonly midTermMaxEntries?: number; // default 1000
