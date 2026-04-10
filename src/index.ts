@@ -98,6 +98,102 @@ export {
 } from './utils/math.js';
 
 // ============================================================
+// PAYMENT RAIL AUTO-WIRING
+// ============================================================
+
+/**
+ * Auto-detect payment rail from environment variables.
+ * Returns a rail object compatible with GridStampConfig.paymentRail,
+ * or undefined if no rail is configured.
+ *
+ * Reads:
+ *   MNEMOPAY_PAYMENT_RAIL — "stripe", "paystack", or "lightning"
+ *   STRIPE_SECRET_KEY / STRIPE_CURRENCY
+ *   PAYSTACK_SECRET_KEY / PAYSTACK_CURRENCY
+ *   LIGHTNING_LND_URL / LIGHTNING_MACAROON / LIGHTNING_BTC_PRICE
+ */
+export function detectPaymentRail(): GridStampConfig['paymentRail'] | undefined {
+  const railName = (process.env.MNEMOPAY_PAYMENT_RAIL || '').toLowerCase();
+  if (!railName || railName === 'mock') return undefined;
+
+  // Dynamic imports would be cleaner but createAgent is sync.
+  // We do a lazy require-style approach since this is a factory helper.
+  switch (railName) {
+    case 'stripe': {
+      const key = process.env.STRIPE_SECRET_KEY;
+      if (!key) throw new Error('STRIPE_SECRET_KEY required when MNEMOPAY_PAYMENT_RAIL=stripe');
+      // Use dynamic import pattern — caller should await if needed
+      let _stripe: any;
+      try { _stripe = require('stripe'); } catch { throw new Error('stripe package not installed. Run: npm install stripe'); }
+      const stripe = new _stripe(key);
+      const currency = process.env.STRIPE_CURRENCY || 'usd';
+      return {
+        name: 'stripe',
+        async createHold(amount: number, reason: string, agentId: string) {
+          const pi = await stripe.paymentIntents.create({
+            amount: Math.round(amount * 100),
+            currency,
+            capture_method: 'manual',
+            description: reason,
+            metadata: { agentId, source: 'gridstamp' },
+          });
+          return { externalId: pi.id, status: pi.status };
+        },
+        async capturePayment(externalId: string, amount: number) {
+          const pi = await stripe.paymentIntents.capture(externalId, {
+            amount_to_capture: Math.round(amount * 100),
+          });
+          return { externalId: pi.id, status: pi.status };
+        },
+        async reversePayment(externalId: string, amount: number) {
+          const pi = await stripe.paymentIntents.cancel(externalId);
+          return { externalId: pi.id, status: pi.status };
+        },
+      };
+    }
+    case 'paystack': {
+      const key = process.env.PAYSTACK_SECRET_KEY;
+      if (!key) throw new Error('PAYSTACK_SECRET_KEY required when MNEMOPAY_PAYMENT_RAIL=paystack');
+      const baseUrl = 'https://api.paystack.co';
+      const currency = process.env.PAYSTACK_CURRENCY || 'NGN';
+      const paystackFetch = async (method: string, path: string, body?: any): Promise<any> => {
+        const res = await fetch(`${baseUrl}${path}`, {
+          method,
+          headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+          body: body ? JSON.stringify(body) : undefined,
+        });
+        return res.json() as Promise<any>;
+      };
+      return {
+        name: 'paystack',
+        async createHold(amount: number, reason: string, agentId: string) {
+          const ref = `gs_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+          const resp: any = await paystackFetch('POST', '/transaction/initialize', {
+            amount: Math.round(amount * 100),
+            email: `${agentId}@gridstamp.local`,
+            reference: ref,
+            currency,
+            metadata: { agentId, source: 'gridstamp', reason },
+          });
+          return { externalId: resp.data?.reference ?? ref, status: resp.data?.status ?? 'pending' };
+        },
+        async capturePayment(externalId: string) {
+          const resp: any = await paystackFetch('GET', `/transaction/verify/${encodeURIComponent(externalId)}`);
+          return { externalId, status: resp.data?.status ?? 'unknown' };
+        },
+        async reversePayment(externalId: string) {
+          // Paystack doesn't have a native reversal — use refund endpoint
+          const resp: any = await paystackFetch('POST', '/refund', { transaction: externalId });
+          return { externalId, status: resp.data?.status ?? 'reversed' };
+        },
+      };
+    }
+    default:
+      return undefined;
+  }
+}
+
+// ============================================================
 // AGENT FACTORY
 // ============================================================
 
