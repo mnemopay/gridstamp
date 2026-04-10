@@ -7,3 +7,9 @@ export {
   verifySpatialProofIntegrity,
   createSettlement,
 } from './spatial-proof.js';
+
+export {
+  hashProof,
+  ProofChain,
+  verifyProofChain,
+} from './proof-chain.js';
