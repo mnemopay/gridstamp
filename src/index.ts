@@ -98,97 +98,72 @@ export {
 } from './utils/math.js';
 
 // ============================================================
-// PAYMENT RAIL AUTO-WIRING
+// PAYMENT RAIL AUTO-WIRING (via @mnemopay/sdk)
 // ============================================================
+
+import {
+  StripeRail,
+  PaystackRail,
+  LightningRail,
+  MockRail,
+} from '@mnemopay/sdk';
+import type { PaymentRail } from '@mnemopay/sdk';
+
+// Re-export payment rails so GridStamp consumers can construct them directly
+export { StripeRail, PaystackRail, LightningRail, MockRail };
+export type { PaymentRail };
 
 /**
  * Auto-detect payment rail from environment variables.
- * Returns a rail object compatible with GridStampConfig.paymentRail,
- * or undefined if no rail is configured.
+ * Returns a PaymentRail instance from @mnemopay/sdk, or undefined
+ * (which means createAgent will fall back to MockRail).
  *
  * Reads:
- *   MNEMOPAY_PAYMENT_RAIL — "stripe", "paystack", or "lightning"
+ *   MNEMOPAY_PAYMENT_RAIL — "stripe", "paystack", "lightning", or "mock"
  *   STRIPE_SECRET_KEY / STRIPE_CURRENCY
  *   PAYSTACK_SECRET_KEY / PAYSTACK_CURRENCY
  *   LIGHTNING_LND_URL / LIGHTNING_MACAROON / LIGHTNING_BTC_PRICE
  */
-export function detectPaymentRail(): GridStampConfig['paymentRail'] | undefined {
+export function detectPaymentRail(): PaymentRail | undefined {
   const railName = (process.env.MNEMOPAY_PAYMENT_RAIL || '').toLowerCase();
-  if (!railName || railName === 'mock') return undefined;
 
-  // Dynamic imports would be cleaner but createAgent is sync.
-  // We do a lazy require-style approach since this is a factory helper.
   switch (railName) {
     case 'stripe': {
       const key = process.env.STRIPE_SECRET_KEY;
       if (!key) throw new Error('STRIPE_SECRET_KEY required when MNEMOPAY_PAYMENT_RAIL=stripe');
-      // Use dynamic import pattern — caller should await if needed
-      let _stripe: any;
-      try { _stripe = require('stripe'); } catch { throw new Error('stripe package not installed. Run: npm install stripe'); }
-      const stripe = new _stripe(key);
-      const currency = process.env.STRIPE_CURRENCY || 'usd';
-      return {
-        name: 'stripe',
-        async createHold(amount: number, reason: string, agentId: string) {
-          const pi = await stripe.paymentIntents.create({
-            amount: Math.round(amount * 100),
-            currency,
-            capture_method: 'manual',
-            description: reason,
-            metadata: { agentId, source: 'gridstamp' },
-          });
-          return { externalId: pi.id, status: pi.status };
-        },
-        async capturePayment(externalId: string, amount: number) {
-          const pi = await stripe.paymentIntents.capture(externalId, {
-            amount_to_capture: Math.round(amount * 100),
-          });
-          return { externalId: pi.id, status: pi.status };
-        },
-        async reversePayment(externalId: string, amount: number) {
-          const pi = await stripe.paymentIntents.cancel(externalId);
-          return { externalId: pi.id, status: pi.status };
-        },
-      };
+      return new StripeRail(key, process.env.STRIPE_CURRENCY || 'usd');
     }
     case 'paystack': {
       const key = process.env.PAYSTACK_SECRET_KEY;
       if (!key) throw new Error('PAYSTACK_SECRET_KEY required when MNEMOPAY_PAYMENT_RAIL=paystack');
-      const baseUrl = 'https://api.paystack.co';
-      const currency = process.env.PAYSTACK_CURRENCY || 'NGN';
-      const paystackFetch = async (method: string, path: string, body?: any): Promise<any> => {
-        const res = await fetch(`${baseUrl}${path}`, {
-          method,
-          headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
-          body: body ? JSON.stringify(body) : undefined,
-        });
-        return res.json() as Promise<any>;
-      };
-      return {
-        name: 'paystack',
-        async createHold(amount: number, reason: string, agentId: string) {
-          const ref = `gs_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
-          const resp: any = await paystackFetch('POST', '/transaction/initialize', {
-            amount: Math.round(amount * 100),
-            email: `${agentId}@gridstamp.local`,
-            reference: ref,
-            currency,
-            metadata: { agentId, source: 'gridstamp', reason },
-          });
-          return { externalId: resp.data?.reference ?? ref, status: resp.data?.status ?? 'pending' };
-        },
-        async capturePayment(externalId: string) {
-          const resp: any = await paystackFetch('GET', `/transaction/verify/${encodeURIComponent(externalId)}`);
-          return { externalId, status: resp.data?.status ?? 'unknown' };
-        },
-        async reversePayment(externalId: string) {
-          // Paystack doesn't have a native reversal — use refund endpoint
-          const resp: any = await paystackFetch('POST', '/refund', { transaction: externalId });
-          return { externalId, status: resp.data?.status ?? 'reversed' };
-        },
-      };
+      return new PaystackRail(key, {
+        currency: (process.env.PAYSTACK_CURRENCY as any) || 'NGN',
+      });
     }
+    case 'lightning': {
+      const lndUrl = process.env.LIGHTNING_LND_URL;
+      const macaroon = process.env.LIGHTNING_MACAROON;
+      if (!lndUrl) throw new Error('LIGHTNING_LND_URL required when MNEMOPAY_PAYMENT_RAIL=lightning');
+      if (!macaroon) throw new Error('LIGHTNING_MACAROON required when MNEMOPAY_PAYMENT_RAIL=lightning');
+      const btcPrice = Number(process.env.LIGHTNING_BTC_PRICE) || 60000;
+      return new LightningRail(lndUrl, macaroon, btcPrice);
+    }
+    case 'mock':
+      return new MockRail();
     default:
+      // No env var set or unrecognized value — auto-detect from available keys
+      if (process.env.STRIPE_SECRET_KEY) {
+        return new StripeRail(
+          process.env.STRIPE_SECRET_KEY,
+          process.env.STRIPE_CURRENCY || 'usd',
+        );
+      }
+      if (process.env.PAYSTACK_SECRET_KEY) {
+        return new PaystackRail(process.env.PAYSTACK_SECRET_KEY, {
+          currency: (process.env.PAYSTACK_CURRENCY as any) || 'NGN',
+        });
+      }
+      // No keys found — return undefined (createAgent will use MockRail)
       return undefined;
   }
 }
@@ -243,6 +218,11 @@ export function createAgent(
   if (!config.hmacSecret || config.hmacSecret.length < 32) {
     throw new Error('hmacSecret must be at least 32 characters');
   }
+
+  // Auto-wire payment rail from env vars when not explicitly provided.
+  // Falls back to MockRail for backwards compatibility.
+  const resolvedRail: PaymentRail | undefined =
+    config.paymentRail ?? detectPaymentRail() ?? new MockRail();
 
   // Derive separate keys for each subsystem (key separation)
   const frameKey = deriveKey(config.hmacSecret, 'frame-signing');
@@ -404,16 +384,17 @@ export function createAgent(
       const proof = await agent.verifySpatial();
       const settlement = createSettlement(proof, params.amount, params.currency, params.payeeId, proofKey);
 
-      // If a real payment rail is configured, move money after proof verification
-      if (config.paymentRail && settlement.status === 'settled') {
-        const hold = await config.paymentRail.createHold(
+      // Move money via the resolved payment rail after spatial proof verification.
+      // MockRail keeps backwards compatibility (local-only settlement).
+      if (resolvedRail && settlement.status === 'settled') {
+        const hold = await resolvedRail.createHold(
           params.amount,
           `GridStamp spatial settlement: ${config.robotId} → ${params.payeeId}`,
           config.robotId,
         );
-        const capture = await config.paymentRail.capturePayment(hold.externalId, params.amount);
+        const capture = await resolvedRail.capturePayment(hold.externalId, params.amount);
         (settlement as any).externalPaymentId = capture.externalId;
-        (settlement as any).paymentRail = config.paymentRail.name;
+        (settlement as any).paymentRail = resolvedRail.name;
         (settlement as any).paymentStatus = capture.status;
       }
 
