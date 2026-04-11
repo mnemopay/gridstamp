@@ -1,6 +1,6 @@
 {
   "name": "gridstamp",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "Cryptographic dispute evidence for autonomous fleets. Tamper-evident spatial receipts for AV insurance, logistics proof-of-delivery, and AR anti-cheat. 91% spoof detection in stress tests at fleet scale.",
   "type": "module",
   "main": "dist/index.js",
