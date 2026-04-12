@@ -25,11 +25,13 @@ export function hmacVerify(
   signature: string,
   secret: string,
 ): boolean {
-  const expected = hmacSign(data, secret);
-  if (expected.length !== signature.length) return false;
+  const expected = hmacSign(data, secret); // always 64 hex chars
+  // Pad/truncate candidate to 64 chars so timingSafeEqual never throws on
+  // length mismatch — prevents timing side-channel from early return.
+  const candidate = signature.padEnd(64, '0').slice(0, 64);
   return timingSafeEqual(
     Buffer.from(expected, 'hex'),
-    Buffer.from(signature, 'hex'),
+    Buffer.from(candidate, 'hex'),
   );
 }
 
