@@ -285,6 +285,8 @@ const DEFAULT_THRESHOLDS: VerificationThresholds = {
 
 /**
  * Generate a spatial proof — cryptographic proof that robot is at claimed location
+ *
+ * @param prevProofHash - SHA-256 hash of the previous proof in the chain (undefined for genesis)
  */
 export function generateSpatialProof(
   robotId: string,
@@ -296,6 +298,7 @@ export function generateSpatialProof(
   hmacSecret: string,
   thresholds: VerificationThresholds = DEFAULT_THRESHOLDS,
   hardwareAttestation?: string,
+  prevProofHash?: string,
 ): SpatialProof {
   // Validate inputs
   if (!robotId) throw new Error('robotId is required');
@@ -319,7 +322,7 @@ export function generateSpatialProof(
   const proofId = generateNonce(16);
   const timestamp = Date.now();
 
-  // Sign the proof (includes all critical fields to prevent tampering)
+  // Sign the proof — includes prevProofHash so chain position is cryptographically bound
   const proofKey = deriveKey(hmacSecret, 'spatial-proof');
   const signatureData = Buffer.from(
     [
@@ -331,6 +334,7 @@ export function generateSpatialProof(
       metrics.composite.toFixed(6),
       memoryMerkleRoot,
       actualFrame.id,
+      prevProofHash ?? 'genesis',
     ].join(':'),
   );
   const signature = hmacSign(signatureData, proofKey);
@@ -349,6 +353,7 @@ export function generateSpatialProof(
     signature,
     nonce,
     hardwareAttestation,
+    prevProofHash,
   };
 }
 
@@ -370,7 +375,7 @@ export function verifySpatialProofIntegrity(
     return { valid: false, reason: 'Proof timestamp is in the future' };
   }
 
-  // Verify HMAC signature
+  // Verify HMAC signature — must include prevProofHash to prevent chain reordering
   const proofKey = deriveKey(hmacSecret, 'spatial-proof');
   const signatureData = Buffer.from(
     [
@@ -382,6 +387,7 @@ export function verifySpatialProofIntegrity(
       proof.metrics.composite.toFixed(6),
       proof.memoryMerkleRoot,
       proof.actualFrame.id,
+      proof.prevProofHash ?? 'genesis',
     ].join(':'),
   );
   const expectedSig = hmacSign(signatureData, proofKey);
