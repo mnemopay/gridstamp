@@ -396,6 +396,15 @@ export interface GridStampConfig {
     readonly maxPlanningTime?: number; // ms
     readonly safetyMargin?: number; // meters
   };
+  /** MnemoPay SDK instance for elephant memory (persistent behavioral history).
+   *  When provided, consolidation events, tier changes, verifications,
+   *  and settlements are persisted via MnemoPay's 3-layer elephant model. */
+  readonly elephantMemory?: {
+    remember(content: string, metadata?: Record<string, unknown>): unknown;
+    recall(query: string, options?: Record<string, unknown>): Promise<Array<{ content: string; score: number; id: string }>>;
+    rlFeedback(ids: string[], reward: number, alpha?: number): Promise<void>;
+    getAgentFICO?(): { score: number; tier: string };
+  };
 }
 
 /** Main agent interface */

@@ -7,3 +7,5 @@ export {
   GridCellSystem,
   computeSpatialCode,
 } from './place-cells.js';
+export { ElephantMemory } from './elephant-memory.js';
+export type { ElephantMemoryConfig } from './elephant-memory.js';

@@ -65,6 +65,7 @@ export {
 // Re-export modules
 export * from './perception/index.js';
 export * from './memory/index.js';
+export type { ElephantMemoryConfig } from './memory/elephant-memory.js';
 export * from './navigation/index.js';
 export * from './verification/index.js';
 export * from './antispoofing/index.js';
@@ -193,6 +194,7 @@ import {
   MidTermMemory,
   LongTermMemory as LongTermMemoryStore,
   MemoryConsolidator,
+  ElephantMemory,
 } from './memory/index.js';
 import { PlaceCellPopulation, GridCellSystem, computeSpatialCode } from './memory/index.js';
 import { OccupancyGrid, planPath } from './navigation/index.js';
@@ -251,6 +253,15 @@ export function createAgent(
 
   const integrityChecker = new FrameIntegrityChecker(frameKey);
   const canaries = new CanarySystem(memoryKey);
+
+  // Initialize elephant memory bridge (persistent behavioral history via MnemoPay)
+  const elephant = config.elephantMemory
+    ? new ElephantMemory({
+        robotId: config.robotId,
+        mnemopay: config.elephantMemory,
+        defaultTags: ['gridstamp', 'robot', config.robotId],
+      })
+    : null;
 
   let lastFrame: CameraFrame | undefined;
   let initialized = false;
@@ -313,6 +324,11 @@ export function createAgent(
         return midTerm.store(scene, location, tags ?? []);
       }
 
+      // Persist consolidation event to elephant memory
+      if (elephant) {
+        elephant.onConsolidation(consolidated).catch(() => {});
+      }
+
       // Get the most recent mid-term memory
       const memories = midTerm.findNear(
         lastFrame?.pose?.position ?? { x: 0, y: 0, z: 0 },
@@ -359,7 +375,7 @@ export function createAgent(
         renderTimeMs: 0,
       };
 
-      return generateSpatialProof(
+      const proof = await generateSpatialProof(
         config.robotId,
         pose,
         lastFrame,
@@ -369,6 +385,13 @@ export function createAgent(
         proofKey,
         config.verificationThresholds as VerificationThresholds | undefined,
       );
+
+      // Persist verification result to elephant memory
+      if (elephant) {
+        elephant.onVerification(proof.passed, proof.metrics.ssim).catch(() => {});
+      }
+
+      return proof;
     },
 
     async settle(params: {
@@ -396,6 +419,11 @@ export function createAgent(
         (settlement as any).externalPaymentId = capture.externalId;
         (settlement as any).paymentRail = resolvedRail.name;
         (settlement as any).paymentStatus = capture.status;
+      }
+
+      // Persist settlement to elephant memory
+      if (elephant) {
+        elephant.onSettlement(params.amount, params.currency, params.payeeId, settlement.status).catch(() => {});
       }
 
       return settlement;
