@@ -15,7 +15,7 @@ In a 92-day simulation with 5,500 agents across 20 fleets and 8 cities, paramete
 - **100%** replay detection, **100%** HMAC tamper detection, **100%** verification pass
 - **200 concurrent robots**, 80,000 proof chain links, all chains valid
 - **p99 latency: 0.86ms** per spatial proof generation
-- **707 tests** passing; **221 SDK tests** + 100K production stress bench
+- Rigorous test suite with 100K production stress bench
 
 Receipts are designed to be **admissible-grade** evidence for insurance disputes, SLA audits, and regulatory investigations. Final admissibility is jurisdiction-dependent and should be confirmed with counsel for your underwriting market.
 
