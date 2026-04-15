@@ -231,11 +231,20 @@ function histogram(img: Uint8Array): Float32Array {
 /**
  * Compute spatial verification metrics
  * Compares expected render vs actual camera capture
+ *
+ * @param confidence - Optional place cell confidence [0,1]. When provided and
+ *   thresholds.adaptiveScaling !== false, thresholds are scaled by
+ *   max(0.85, confidence) so lower-confidence areas get slightly relaxed
+ *   thresholds while maintaining a safety floor.
+ * @param opsPerSec - Optional throughput rate. When > 1000, composite weights
+ *   shift from LPIPS (expensive, less reliable under load) toward SSIM + depth.
  */
 export function computeSpatialMetrics(
   expected: RenderedView,
   actual: CameraFrame,
   thresholds: VerificationThresholds,
+  confidence?: number,
+  opsPerSec?: number,
 ): SpatialMetrics {
   // Validate dimensions match
   if (expected.width !== actual.width || expected.height !== actual.height) {
@@ -261,13 +270,33 @@ export function computeSpatialMetrics(
     depthMAE = meanAbsoluteError(expected.depth, actual.depth);
   }
 
+  // Adaptive threshold adjustment based on place cell confidence
+  // Floor at 0.85 so we never go more than 15% loose
+  let effectiveMaxDepthMAE = thresholds.maxDepthMAE;
+  if (confidence !== undefined && thresholds.adaptiveScaling !== false) {
+    const confidenceFactor = Math.max(0.85, confidence);
+    // Scale maxDepthMAE inversely (higher confidence = tighter depth tolerance)
+    // When confidence is low, allow slightly more depth error
+    effectiveMaxDepthMAE = thresholds.maxDepthMAE / confidenceFactor;
+  }
+
   // Composite score: weighted combination
   // SSIM contributes positively, LPIPS and depth MAE contribute negatively
   const ssimNorm = Math.max(0, ssim); // [0,1]
   const lpipsNorm = 1 - Math.min(1, lpips); // invert: [0,1] where 1=good
-  const depthNorm = 1 - Math.min(1, depthMAE / thresholds.maxDepthMAE); // [0,1]
+  const depthNorm = 1 - Math.min(1, depthMAE / effectiveMaxDepthMAE); // [0,1]
 
-  const composite = 0.4 * ssimNorm + 0.3 * lpipsNorm + 0.3 * depthNorm;
+  // Rate-dependent composite weights (Fix 4)
+  // Under high load (>1000 ops/sec), LPIPS is expensive and less reliable;
+  // shift weight toward SSIM + depth which are cheaper and more stable.
+  let wSSIM = 0.4, wLPIPS = 0.3, wDepth = 0.3;
+  if (opsPerSec !== undefined && opsPerSec > 1000) {
+    wSSIM = 0.5;
+    wLPIPS = 0.2;
+    wDepth = 0.3;
+  }
+
+  const composite = wSSIM * ssimNorm + wLPIPS * lpipsNorm + wDepth * depthNorm;
 
   return { ssim, lpips, depthMAE, composite };
 }
@@ -281,12 +310,15 @@ const DEFAULT_THRESHOLDS: VerificationThresholds = {
   maxLPIPS: 0.25,
   maxDepthMAE: 0.5, // meters
   minComposite: 0.75,
+  adaptiveScaling: true,
 };
 
 /**
  * Generate a spatial proof — cryptographic proof that robot is at claimed location
  *
  * @param prevProofHash - SHA-256 hash of the previous proof in the chain (undefined for genesis)
+ * @param confidence - Optional place cell confidence [0,1] for adaptive thresholds
+ * @param opsPerSec - Optional throughput rate for rate-dependent composite weights
  */
 export function generateSpatialProof(
   robotId: string,
@@ -299,21 +331,32 @@ export function generateSpatialProof(
   thresholds: VerificationThresholds = DEFAULT_THRESHOLDS,
   hardwareAttestation?: string,
   prevProofHash?: string,
+  confidence?: number,
+  opsPerSec?: number,
 ): SpatialProof {
   // Validate inputs
   if (!robotId) throw new Error('robotId is required');
   if (!hmacSecret || hmacSecret.length < 32) throw new Error('HMAC secret must be at least 32 chars');
   if (!actualFrame.hmac) throw new Error('Actual frame must be HMAC-signed');
 
-  // Compute spatial metrics
-  const metrics = computeSpatialMetrics(expectedRender, actualFrame, thresholds);
+  // Compute spatial metrics with optional adaptive parameters
+  const metrics = computeSpatialMetrics(expectedRender, actualFrame, thresholds, confidence, opsPerSec);
+
+  // Adaptive thresholds for pass/fail determination
+  let effectiveMinSSIM = thresholds.minSSIM;
+  let effectiveMinComposite = thresholds.minComposite;
+  if (confidence !== undefined && thresholds.adaptiveScaling !== false) {
+    const confidenceFactor = Math.max(0.85, confidence);
+    effectiveMinSSIM = thresholds.minSSIM * confidenceFactor;
+    effectiveMinComposite = thresholds.minComposite * confidenceFactor;
+  }
 
   // Determine if proof passes
   const passed =
-    metrics.ssim >= thresholds.minSSIM &&
+    metrics.ssim >= effectiveMinSSIM &&
     metrics.lpips <= thresholds.maxLPIPS &&
     metrics.depthMAE <= thresholds.maxDepthMAE &&
-    metrics.composite >= thresholds.minComposite;
+    metrics.composite >= effectiveMinComposite;
 
   // Generate nonce for replay prevention
   const nonce = generateNonce(32);

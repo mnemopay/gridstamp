@@ -33,22 +33,35 @@ import { verifyFrame, sha256 } from '../utils/crypto.js';
  * 1. Monotonic sequence number gaps
  * 2. Timing jitter analysis (replayed frames have unnatural timing)
  * 3. Duplicate frame content detection
+ *
+ * Extended replay window: keeps up to 30K frames (vs previous 300) with
+ * time-based retention of at least 60 seconds, and O(1) hash lookup for
+ * duplicate detection via a dedicated Set index.
  */
 export class ReplayDetector {
   private lastSequenceNumber = 0;
   private recentTimestamps: number[] = [];
-  private recentHashes: Set<string> = new Set();
-  private readonly maxHistory = 300; // ~10s at 30fps
+  /** Ordered history of {timestamp, hash} for time-based LRU eviction */
+  private hashHistory: { timestamp: number; hash: string }[] = [];
+  /** O(1) set for instant duplicate frame detection */
+  private hashSet: Set<string> = new Set();
+  private readonly maxHistory: number;
+  /** Minimum time window (ms) to retain frame history regardless of count */
+  private readonly minRetentionMs: number;
   private readonly maxTimingJitterMs: number;
   private readonly minTimingJitterMs: number;
 
   constructor(
     fps: number = 30,
     jitterTolerancePercent: number = 50,
+    maxHistory: number = 30000,
+    minRetentionMs: number = 60_000,
   ) {
     const frameInterval = 1000 / fps;
     this.minTimingJitterMs = frameInterval * (1 - jitterTolerancePercent / 100);
     this.maxTimingJitterMs = frameInterval * (1 + jitterTolerancePercent / 100);
+    this.maxHistory = maxHistory;
+    this.minRetentionMs = minRetentionMs;
   }
 
   /**
@@ -115,9 +128,9 @@ export class ReplayDetector {
       }
     }
 
-    // 4. Duplicate content detection (hash-based)
+    // 4. Duplicate content detection (O(1) hash lookup via Set)
     const contentHash = sha256(Buffer.from(frame.rgb));
-    if (this.recentHashes.has(contentHash)) {
+    if (this.hashSet.has(contentHash)) {
       threats.push({
         type: 'replay' as ThreatType,
         severity: 'critical' as ThreatSeverity,
@@ -153,15 +166,23 @@ export class ReplayDetector {
     // Update state
     this.lastSequenceNumber = frame.sequenceNumber;
     this.recentTimestamps.push(frame.timestamp);
-    this.recentHashes.add(contentHash);
+    this.hashSet.add(contentHash);
+    this.hashHistory.push({ timestamp: frame.timestamp, hash: contentHash });
 
-    // Evict old history
+    // LRU eviction with time-based retention floor
+    // Only evict entries that are both: beyond maxHistory count AND older than minRetentionMs
+    const now = Date.now();
+    while (
+      this.hashHistory.length > this.maxHistory &&
+      (now - this.hashHistory[0]!.timestamp) > this.minRetentionMs
+    ) {
+      const evicted = this.hashHistory.shift()!;
+      this.hashSet.delete(evicted.hash);
+    }
+
+    // Evict old timestamps (keep aligned with maxHistory)
     if (this.recentTimestamps.length > this.maxHistory) {
       this.recentTimestamps = this.recentTimestamps.slice(-this.maxHistory);
-    }
-    if (this.recentHashes.size > this.maxHistory) {
-      const arr = [...this.recentHashes];
-      this.recentHashes = new Set(arr.slice(-this.maxHistory));
     }
 
     return threats;
@@ -170,7 +191,8 @@ export class ReplayDetector {
   reset(): void {
     this.lastSequenceNumber = 0;
     this.recentTimestamps = [];
-    this.recentHashes.clear();
+    this.hashHistory = [];
+    this.hashSet.clear();
   }
 }
 

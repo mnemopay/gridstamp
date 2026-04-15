@@ -41,23 +41,81 @@ export function createPlaceCell(
 
 /**
  * Place cell population — manages a set of place cells covering an environment
+ *
+ * Uses a spatial hash grid for O(1) neighbor lookups instead of O(n) linear scans.
+ * Grid cell size = radius * 4 (2x field diameter) so each place cell's influence
+ * covers at most 1-2 grid buckets.
  */
 export class PlaceCellPopulation {
   private cells: PlaceCell[] = [];
+  private readonly cellById: Map<string, PlaceCell> = new Map();
+  private readonly spatialIndex: Map<string, PlaceCell[]> = new Map();
+  private gridCellSize: number; // computed from first cell's radius, or default
   private readonly minSpacing: number; // minimum distance between cell centers
 
   constructor(minSpacing: number = 1.5) {
     this.minSpacing = minSpacing;
+    this.gridCellSize = minSpacing * 4; // default; recalculated on first add if cell has radius
+  }
+
+  /** Compute spatial hash grid key for a 3D position */
+  private gridKey(pos: Vec3): string {
+    const gx = Math.floor(pos.x / this.gridCellSize);
+    const gy = Math.floor(pos.y / this.gridCellSize);
+    const gz = Math.floor(pos.z / this.gridCellSize);
+    return `${gx}_${gy}_${gz}`;
+  }
+
+  /** Get all cells in the 3x3x3 neighborhood of a grid key */
+  private getNeighborCells(pos: Vec3): PlaceCell[] {
+    const gx = Math.floor(pos.x / this.gridCellSize);
+    const gy = Math.floor(pos.y / this.gridCellSize);
+    const gz = Math.floor(pos.z / this.gridCellSize);
+    const result: PlaceCell[] = [];
+    for (let dx = -1; dx <= 1; dx++) {
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dz = -1; dz <= 1; dz++) {
+          const key = `${gx + dx}_${gy + dy}_${gz + dz}`;
+          const bucket = this.spatialIndex.get(key);
+          if (bucket) {
+            for (const cell of bucket) {
+              result.push(cell);
+            }
+          }
+        }
+      }
+    }
+    return result;
+  }
+
+  /** Insert a cell into the spatial index */
+  private indexCell(cell: PlaceCell): void {
+    const key = this.gridKey(cell.center);
+    let bucket = this.spatialIndex.get(key);
+    if (!bucket) {
+      bucket = [];
+      this.spatialIndex.set(key, bucket);
+    }
+    bucket.push(cell);
   }
 
   /** Add a place cell (reject if too close to existing cell) */
   add(cell: PlaceCell): boolean {
-    for (const existing of this.cells) {
+    // Recalculate grid cell size from first cell's radius for optimal bucketing
+    if (this.cells.length === 0 && cell.radius > 0) {
+      this.gridCellSize = cell.radius * 4;
+    }
+
+    // O(1) neighbor check: only scan cells in adjacent grid buckets
+    const neighbors = this.getNeighborCells(cell.center);
+    for (const existing of neighbors) {
       if (vec3Distance(existing.center, cell.center) < this.minSpacing) {
         return false; // too close to existing cell
       }
     }
     this.cells.push(cell);
+    this.cellById.set(cell.id, cell);
+    this.indexCell(cell);
     return true;
   }
 
@@ -86,10 +144,12 @@ export class PlaceCellPopulation {
   /**
    * Get activation of all place cells for a position
    * Returns map of cell ID → activation level [0,1]
+   * Uses spatial hash grid for O(1) bucket lookup instead of scanning all cells
    */
   getActivations(position: Vec3): ReadonlyMap<string, number> {
     const activations = new Map<string, number>();
-    for (const cell of this.cells) {
+    const neighbors = this.getNeighborCells(position);
+    for (const cell of neighbors) {
       const a = cell.activation(position);
       if (a > 0.01) { // threshold noise
         activations.set(cell.id, a);
@@ -101,13 +161,14 @@ export class PlaceCellPopulation {
   /**
    * Estimate position from place cell activations (population vector decoding)
    * Weighted average of cell centers by activation level
+   * Uses O(1) id-based lookup instead of O(n) linear scan
    */
   decodePosition(activations: ReadonlyMap<string, number>): Vec3 {
     let totalWeight = 0;
     let wx = 0, wy = 0, wz = 0;
 
     for (const [id, activation] of activations) {
-      const cell = this.cells.find(c => c.id === id);
+      const cell = this.cellById.get(id);
       if (!cell) continue;
       wx += cell.center.x * activation;
       wy += cell.center.y * activation;
