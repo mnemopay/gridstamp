@@ -277,6 +277,9 @@ export interface VerificationThresholds {
   readonly maxLPIPS: number;       // default 0.25
   readonly maxDepthMAE: number;    // default 0.5 meters
   readonly minComposite: number;   // default 0.75
+  /** When true (default), thresholds scale with place cell confidence.
+   *  Floor factor is 0.85 so thresholds never drop below 85% of nominal. */
+  readonly adaptiveScaling?: boolean;
 }
 
 /** Spatial proof — cryptographic proof that robot is at claimed location */
