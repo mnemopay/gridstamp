@@ -24,7 +24,7 @@ import type {
   Pose,
   VerificationThresholds,
 } from '../types/index.js';
-import { hmacSign, generateNonce, deriveKey } from '../utils/crypto.js';
+import { hmacSign, hmacVerify, generateNonce, deriveKey } from '../utils/crypto.js';
 import { meanAbsoluteError } from '../utils/math.js';
 
 // ============================================================
@@ -433,8 +433,7 @@ export function verifySpatialProofIntegrity(
       proof.prevProofHash ?? 'genesis',
     ].join(':'),
   );
-  const expectedSig = hmacSign(signatureData, proofKey);
-  if (expectedSig !== proof.signature) {
+  if (!hmacVerify(signatureData, proof.signature, proofKey)) {
     return { valid: false, reason: 'HMAC signature mismatch — proof may be tampered' };
   }
 

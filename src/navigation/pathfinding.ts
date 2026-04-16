@@ -15,6 +15,15 @@ import type {
 } from '../types/index.js';
 import { vec3Distance, vec3Sub, vec3Add, vec3Scale, vec3Normalize } from '../utils/math.js';
 import { generateNonce } from '../utils/crypto.js';
+import { randomBytes } from 'node:crypto';
+
+/**
+ * Cryptographic uniform float in [0, 1). RRT* samples feed into ProofChain
+ * evidence, so the PRNG source must be unpredictable — Math.random is not.
+ */
+function cryptoRandFloat(): number {
+  return randomBytes(4).readUInt32BE(0) / 0x1_0000_0000;
+}
 
 // ============================================================
 // OCCUPANCY GRID (collision checking)
@@ -243,7 +252,7 @@ export function rrtStarPath(
 
   for (let i = 0; i < maxIterations; i++) {
     // Sample random point (with goal bias)
-    const sample = Math.random() < goalBias
+    const sample = cryptoRandFloat() < goalBias
       ? goal
       : randomPoint(bounds);
 
@@ -314,9 +323,9 @@ export function rrtStarPath(
 
 function randomPoint(bounds: AABB): Vec3 {
   return {
-    x: bounds.min.x + Math.random() * (bounds.max.x - bounds.min.x),
-    y: bounds.min.y + Math.random() * (bounds.max.y - bounds.min.y),
-    z: bounds.min.z + Math.random() * (bounds.max.z - bounds.min.z),
+    x: bounds.min.x + cryptoRandFloat() * (bounds.max.x - bounds.min.x),
+    y: bounds.min.y + cryptoRandFloat() * (bounds.max.y - bounds.min.y),
+    z: bounds.min.z + cryptoRandFloat() * (bounds.max.z - bounds.min.z),
   };
 }
 

@@ -7,7 +7,7 @@
  *   Break = reset to 0, trust penalty applied
  */
 
-import { hmacSign } from '../utils/crypto.js';
+import { hmacSign, hmacVerify } from '../utils/crypto.js';
 
 export interface StreakRecord {
   readonly robotId: string;
@@ -234,7 +234,8 @@ export class StreakSystem {
     const record = this.records.get(robotId);
     if (!record) return false;
     const { signature, ...rest } = record;
-    return signStreak(rest, this.secret) === signature;
+    const payload = `streak:${rest.robotId}:${rest.currentStreak}:${rest.longestStreak}:${rest.lastActivityDate}:${rest.totalPointsFromStreaks}`;
+    return hmacVerify(Buffer.from(payload), signature, this.secret);
   }
 
   get robotCount(): number {

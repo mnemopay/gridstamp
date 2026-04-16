@@ -244,15 +244,22 @@ export class LongTermMemory {
     return results;
   }
 
-  /** Serialize a splat to deterministic bytes for hashing */
+  /**
+   * Serialize a splat to deterministic bytes for hashing.
+   *
+   * The replacer array pins the JSON key order explicitly so the Merkle root
+   * stays byte-identical even if the object literal or type shape evolves.
+   * DO NOT sort `sh` — SH-coefficient order is part of the spec.
+   */
   private serializeSplat(splat: GaussianSplat): string {
-    return JSON.stringify({
+    const obj = {
       p: [splat.position.x, splat.position.y, splat.position.z],
       s: [splat.scale.x, splat.scale.y, splat.scale.z],
       r: [splat.rotation.w, splat.rotation.x, splat.rotation.y, splat.rotation.z],
       o: splat.opacity,
       sh: Array.from(splat.shCoeffs),
-    });
+    };
+    return JSON.stringify(obj, ['p', 's', 'r', 'o', 'sh']);
   }
 
   get roomCount(): number {

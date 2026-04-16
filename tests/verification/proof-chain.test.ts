@@ -229,7 +229,7 @@ describe('ProofChain.verify', () => {
     const tampered = { ...second, nonce: 'tampered-nonce' };
 
     // third still has the hash of the original second, not the tampered one
-    const chain = new ProofChain([genesis, tampered, third]);
+    const chain = new ProofChain([genesis, tampered, third], { skipValidate: true });
     const result = chain.verify();
     expect(result.valid).toBe(false);
     expect(result.brokenLinks).toContain(2); // third points to old hash
@@ -240,7 +240,7 @@ describe('ProofChain.verify', () => {
   it('detects genesis with unexpected prevProofHash', () => {
     const genesis = makePassingProof('robot-001', undefined);
     const badGenesis = { ...genesis, prevProofHash: 'unexpected' };
-    const chain = new ProofChain([badGenesis]);
+    const chain = new ProofChain([badGenesis], { skipValidate: true });
     const result = chain.verify();
     expect(result.valid).toBe(false);
     expect(result.brokenLinks).toContain(0);
@@ -251,7 +251,7 @@ describe('ProofChain.verify', () => {
     // Second proof has timestamp BEFORE genesis
     const second = makePassingProof('robot-001', hashProof(genesis), -100000);
 
-    const chain = new ProofChain([genesis, second]);
+    const chain = new ProofChain([genesis, second], { skipValidate: true });
     const result = chain.verify();
     expect(result.valid).toBe(false);
     expect(result.brokenLinks).toContain(1);
@@ -261,7 +261,7 @@ describe('ProofChain.verify', () => {
     const genesis = makePassingProof('robot-001', undefined);
     const second = makePassingProof('robot-002', hashProof(genesis), 100);
 
-    const chain = new ProofChain([genesis, second]);
+    const chain = new ProofChain([genesis, second], { skipValidate: true });
     const result = chain.verify();
     expect(result.valid).toBe(false);
     expect(result.brokenLinks).toContain(1);
@@ -275,7 +275,7 @@ describe('ProofChain.verify', () => {
     // Fourth is properly linked to third (even though third is broken)
     const fourth = makePassingProof('robot-001', hashProof(third), 300);
 
-    const chain = new ProofChain([genesis, second, third, fourth]);
+    const chain = new ProofChain([genesis, second, third, fourth], { skipValidate: true });
     const result = chain.verify();
     expect(result.valid).toBe(false);
     expect(result.chainIntegrity).toBe(0.75); // 3 of 4 links valid
