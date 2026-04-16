@@ -409,7 +409,7 @@ export function createAgent(
 
       // Move money via the resolved payment rail after spatial proof verification.
       // MockRail keeps backwards compatibility (local-only settlement).
-      if (resolvedRail && settlement.status === 'settled') {
+      if (resolvedRail && settlement.status === 'verified') {
         const hold = await resolvedRail.createHold(
           params.amount,
           `GridStamp spatial settlement: ${config.robotId} → ${params.payeeId}`,

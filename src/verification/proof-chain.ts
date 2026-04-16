@@ -49,11 +49,21 @@ export function hashProof(proof: SpatialProof): string {
 export class ProofChain {
   private readonly chain: SpatialProof[] = [];
 
-  constructor(existingChain?: readonly SpatialProof[]) {
+  constructor(existingChain?: readonly SpatialProof[], options: { skipValidate?: boolean } = {}) {
     if (existingChain && existingChain.length > 0) {
-      // Validate and load existing chain
       for (const proof of existingChain) {
         this.chain.push(proof);
+      }
+      // Validate-on-load: reject chains tampered at rest (forged signatures, broken
+      // hash linkage, temporal reorder, robotId mismatch). skipValidate is an internal
+      // escape hatch for test fixtures that build deliberately-broken chains.
+      if (!options.skipValidate) {
+        const result = this.verify();
+        if (!result.valid) {
+          throw new Error(
+            `Chain validation failed on load: ${result.reason ?? 'unknown reason'}`,
+          );
+        }
       }
     }
   }
@@ -260,6 +270,6 @@ export class ProofChain {
  * Useful when you receive a chain from an external source and want to validate it.
  */
 export function verifyProofChain(proofs: readonly SpatialProof[]): ProofChainVerification {
-  const chain = new ProofChain(proofs);
+  const chain = new ProofChain(proofs, { skipValidate: true });
   return chain.verify();
 }
