@@ -144,3 +144,30 @@ gridstamp/gamification       # Trust tiers + badges + leaderboard
 Apache 2.0 — see [LICENSE](LICENSE).
 
 Copyright 2026 J&B Enterprise LLC.
+
+## Claude Agent SDK
+
+GridStamp ships a first-class Claude-driven agent wrapper that orchestrates the full verification pipeline without any manual glue code.
+
+**Quick start (5 lines):**
+
+```typescript
+import { runProofAgent } from 'gridstamp/agent';
+
+const result = await runProofAgent({
+  robotId: 'DLV-001',
+  hmacSecret: process.env.GRIDSTAMP_SECRET,
+  sensorReader: async (sensorId) => myCameraDriver.read(sensorId),
+});
+// result.status → 'pass' | 'fail' | 'spoofing_detected'
+```
+
+The agent (`claude-sonnet-4-6`) runs four tools in sequence — `read_sensor` → `verify_spatial_proof` → `check_antispoofing` → `write_attestation` — and returns a typed `AttestationResult` with confidence score, spoofing signals, and chain length.
+
+**Audit log:** every `write_attestation` call appends an NDJSON record to `./proof-audit.ndjson` (path configurable). This is the file your claims team reads — immutable, timestamped, one record per robot attestation.
+
+See the full runnable example: [`examples/agent-proof-of-presence.ts`](examples/agent-proof-of-presence.ts)
+
+```bash
+ANTHROPIC_API_KEY=sk-... npm run example:agent
+```

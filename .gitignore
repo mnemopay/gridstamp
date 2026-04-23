@@ -22,3 +22,14 @@ tmp/
 .vscode/
 *.swp
 *.swo
+
+# MCP Registry publisher (config + binary; keep on disk)
+server.json
+server.dns.json
+mcp-publisher.exe
+mcp-publisher.tar.gz
+.mcp-publisher-dns.key
+
+# Benchmark run artifacts
+benchmark/longmemeval/results/
+proof-audit.ndjson
