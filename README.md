@@ -171,3 +171,19 @@ See the full runnable example: [`examples/agent-proof-of-presence.ts`](examples/
 ```bash
 ANTHROPIC_API_KEY=sk-... npm run example:agent
 ```
+
+### Remote ID / ASTM F3411 evidence
+
+FAA Part 108 (BVLOS) requires every operator to keep tamper-evident position logs alongside their existing Remote ID broadcast. GridStamp signs each of the five F3411-22a message types (BasicID, Location/Vector, SelfID, System, OperatorID) with an Ed25519 identity key persisted at `${GRIDSTAMP_PERSIST_DIR}/remoteid-ed25519.key`, then batches them into a COSE Merkle Tree Proofs-style receipt (tracking `draft-ietf-cose-merkle-tree-proofs-18`).
+
+```typescript
+import { remoteid } from 'gridstamp';
+
+const key = remoteid.loadKey();
+const log = remoteid.sign(
+  { kind: 'operator_id', operatorIdType: 0, operatorId: 'FA1234567890' },
+  key,
+);
+const ok = remoteid.verify(log, key.publicKey);
+const batch = remoteid.batchRoot([log]);
+```

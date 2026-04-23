@@ -70,6 +70,42 @@ export * from './navigation/index.js';
 export * from './verification/index.js';
 export * from './antispoofing/index.js';
 export * from './gamification/index.js';
+export * as remoteidModule from './remoteid/index.js';
+
+// ============================================================
+// REMOTE ID / ASTM F3411 NAMESPACE
+// ============================================================
+
+import {
+  signRemoteId as _signRemoteId,
+  verifyRemoteId as _verifyRemoteId,
+  buildMerkleRoot as _buildMerkleRoot,
+  loadOrCreateRemoteIdKey as _loadOrCreateRemoteIdKey,
+  generateRemoteIdKey as _generateRemoteIdKey,
+  verifyInclusionProof as _verifyInclusionProof,
+} from './remoteid/index.js';
+
+/**
+ * Public namespace for ASTM F3411 Remote ID signing + COSE Merkle batching.
+ *
+ * Uses the persisted Ed25519 identity key at `${GRIDSTAMP_PERSIST_DIR}/remoteid-ed25519.key`
+ * (auto-created on first use). See src/remoteid/f3411.ts for the key lifecycle.
+ *
+ * Usage:
+ *   import { remoteid } from 'gridstamp';
+ *   const key = remoteid.loadKey();
+ *   const log = remoteid.sign({ kind: 'operator_id', operatorIdType: 0, operatorId: 'FA12345678' }, key);
+ *   const ok = remoteid.verify(log, key.publicKey);
+ *   const batch = remoteid.batchRoot([log]);
+ */
+export const remoteid = {
+  sign: _signRemoteId,
+  verify: _verifyRemoteId,
+  batchRoot: _buildMerkleRoot,
+  loadKey: _loadOrCreateRemoteIdKey,
+  generateKey: _generateRemoteIdKey,
+  verifyInclusion: _verifyInclusionProof,
+};
 
 // Re-export key utilities
 export {
