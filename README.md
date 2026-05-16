@@ -145,6 +145,10 @@ Apache 2.0 — see [LICENSE](LICENSE).
 
 Copyright 2026 J&B Enterprise LLC.
 
+## Trademark notice
+
+FICO is a registered trademark of Fair Isaac Corporation. GridStamp's trust tier system and MnemoPay's Agent Credit Score (300–850, FICO-style behavioral scoring) are not affiliated with or endorsed by Fair Isaac Corporation.
+
 ## Claude Agent SDK
 
 GridStamp ships a first-class Claude-driven agent wrapper that orchestrates the full verification pipeline without any manual glue code.
