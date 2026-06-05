@@ -1,5 +1,52 @@
 # Changelog
 
+## [1.3.0-beta.1] - 2026-04-23
+
+### IETF COSE Merkle Tree Proofs terminology + RFC 9052 envelope
+
+- **`draft-ietf-cose-merkle-tree-proofs-18` terminology aliases** on the
+  Remote ID Merkle layer (`src/remoteid/merkle-cose.ts`). Every
+  `InclusionProof` now exposes IETF-aligned fields alongside the legacy
+  ones: `leaf_index` (was `index`), `tree_size` (was `leafCount`),
+  `audit_path` (was `siblings`), `root_hash` (was `root`). The legacy
+  names are unchanged and continue to be populated on the same object,
+  so no existing caller breaks. New `TreeHead` type captures the IETF
+  `{ tree_size, root_hash, timestamp }` summary. `COSE_MerkleInclusionProof`
+  is exported as a type alias for `InclusionProof` for spec-literal
+  readability. `SpatialProof` (image-similarity, not a Merkle tree) is
+  intentionally left alone — forcing IETF tree terminology there would
+  hurt clarity.
+- **RFC 9052 COSE_Sign1 envelope helper** (`wrapInCOSESign1`,
+  `verifyCOSESign1`, `encodeCoseMerklePayload`, `buildSig_structure`,
+  `buildTreeHead`). Takes a `TreeHead` + `InclusionProof` and produces a
+  canonical CBOR 4-tuple `[protected, unprotected, payload, signature]`
+  signed with the same Ed25519 keypair that signs the underlying Remote
+  ID logs. Protected header declares `alg = -8` (EdDSA, RFC 9053 §2.2).
+  The existing per-log signing path is unchanged — COSE_Sign1 is
+  additive, for regulator-facing receipts.
+- **MCP `proof_chain` / `verify_proof_chain` tool descriptions** now
+  use IETF language ("inclusion proof", "tree head", "leaf hash",
+  "audit path", "root hash"). Tool names and input schemas are
+  unchanged. The other 10 MCP tools are not modified in this release.
+- **Dependency**: adds `cbor-x` (no transitive deps) for COSE_Sign1
+  CBOR encoding per RFC 9052.
+- **Tests**: `tests/remoteid/ietf-alias.test.ts` verifies legacy +
+  IETF fields are byte-equal on every proof, and that
+  `COSE_MerkleInclusionProof` is structurally identical to
+  `InclusionProof`. `tests/remoteid/cose-sign1.test.ts` verifies the
+  envelope is valid CBOR, decodes to the expected 4-element array,
+  declares `alg: -8`, and round-trips signature verification with
+  tamper rejection.
+
+### Known issues (inherited)
+
+- `tests/stress/stress-200k.test.ts` chain-validation failure on the
+  50,000-sequential-spatial-proofs test carries over from v1.2.0. This
+  is a pre-existing `ProofChain` validation bug tracked in the security
+  backlog, out of scope for this release.
+- 200K heap-growth stress test Windows + Node 22 flakiness from v1.1.2
+  is still present; see that release's notes.
+
 ## 1.1.2 — Internal hardening
 
 - `ProofChain` now validates-on-load. Constructing a chain from persisted proofs walks every link (hash continuity, temporal ordering, robotId consistency) and throws if any check fails. A `{ skipValidate: true }` option is exposed on the constructor for test fixtures that build deliberately-invalid chains to exercise `verify()`; the standalone `verifyProofChain()` helper uses it to preserve its documented "return a verification result" contract for broken inputs.
