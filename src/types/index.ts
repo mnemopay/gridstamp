@@ -406,6 +406,10 @@ export interface GridStampConfig {
     remember(content: string, metadata?: Record<string, unknown>): unknown;
     recall(query: string, options?: Record<string, unknown>): Promise<Array<{ content: string; score: number; id: string }>>;
     rlFeedback(ids: string[], reward: number, alpha?: number): Promise<void>;
+    /** Preferred: MnemoPay's Agent Credit Score (300-850, FICO-style behavioral
+     *  scoring; not affiliated with Fair Isaac Corporation). */
+    getAgentCreditScore?(): { score: number; tier: string };
+    /** @deprecated Use getAgentCreditScore(). Will be removed in v2.0.0. */
     getAgentFICO?(): { score: number; tier: string };
   };
 }
