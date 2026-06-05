@@ -115,22 +115,22 @@ const TOOLS = [
   },
   {
     name: "proof_chain",
-    description: "Generate a proof chain showing the robot's path between locations. Useful for delivery verification and audit trails.",
+    description: "Build an IETF COSE Merkle inclusion proof (draft-ietf-cose-merkle-tree-proofs-18) over an ordered sequence of spatial stamps. Each stamp's leaf hash is combined into a tree head (tree_size + root_hash + timestamp); the returned chain carries the audit path segments needed to re-derive the root. Use for delivery audit trails and regulator-facing evidence.",
     inputSchema: {
       type: "object" as const,
       properties: {
-        stampIds: { type: "array", items: { type: "string" }, description: "Ordered list of stamp IDs in the chain" },
+        stampIds: { type: "array", items: { type: "string" }, description: "Ordered list of stamp IDs whose leaf hashes form the tree leaves." },
       },
       required: ["stampIds"],
     },
   },
   {
     name: "verify_proof_chain",
-    description: "Verify an entire proof chain for continuity and integrity. Checks each stamp and validates the sequence.",
+    description: "Verify an IETF COSE Merkle inclusion proof produced by proof_chain. Recomputes each leaf hash, walks the audit path up to the expected root_hash, and checks the tree head signature. Reports per-leaf validity plus the overall tree-head status.",
     inputSchema: {
       type: "object" as const,
       properties: {
-        chainId: { type: "string", description: "Proof chain ID to verify" },
+        chainId: { type: "string", description: "Tree-head / chain ID returned by proof_chain." },
       },
       required: ["chainId"],
     },
