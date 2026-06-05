@@ -1,5 +1,7 @@
 # GridStamp
 
+[![npm version](https://img.shields.io/npm/v/gridstamp.svg)](https://www.npmjs.com/package/gridstamp) [![smithery badge](https://smithery.ai/badge/gridstamp)](https://smithery.ai/server/gridstamp) [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](./LICENSE)
+
 **Cryptographic dispute evidence for autonomous fleets.**
 
 When a robot causes an incident — a delivery goes missing, an AMR damages inventory, an AV is involved in a collision — the question that decides who pays is always the same: *where was it, exactly, and can you prove it?*
@@ -144,6 +146,10 @@ gridstamp/gamification       # Trust tiers + badges + leaderboard
 Apache 2.0 — see [LICENSE](LICENSE).
 
 Copyright 2026 J&B Enterprise LLC.
+
+## Trademark notice
+
+FICO is a registered trademark of Fair Isaac Corporation. GridStamp's trust tier system and MnemoPay's Agent Credit Score (300–850, FICO-style behavioral scoring) are not affiliated with or endorsed by Fair Isaac Corporation.
 
 ## Claude Agent SDK
 

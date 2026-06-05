@@ -1,7 +1,7 @@
 {
   "name": "gridstamp",
   "mcpName": "com.mnemopay/gridstamp",
-  "version": "1.3.0-beta.1",
+  "version": "1.3.1-beta.1",
   "description": "Cryptographic dispute evidence for autonomous fleets. Tamper-evident spatial receipts for AV insurance, logistics proof-of-delivery, and AR anti-cheat. 91% spoof detection in stress tests at fleet scale.",
   "type": "module",
   "main": "dist/index.js",
@@ -70,7 +70,7 @@
     "cryptographic-receipts",
     "merkle-evidence"
   ],
-  "author": "Jerry Omiagbo <omiagbogold@icloud.com>",
+  "author": "J&B Enterprise LLC <jeremiah@getbizsuite.com>",
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
@@ -90,9 +90,9 @@
   "dependencies": {
     "@anthropic-ai/sdk": "^0.54.0",
     "@mnemopay/sdk": "^1.0.0",
-    "cbor-x": "^1.6.4",
     "merkletreejs": "^0.4.0",
     "sharp": "^0.33.0",
-    "ssim.js": "^3.5.0"
+    "ssim.js": "^3.5.0",
+    "cbor-x": "^1.6.4"
   }
 }

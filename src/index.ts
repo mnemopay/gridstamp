@@ -71,6 +71,7 @@ export * from './verification/index.js';
 export * from './antispoofing/index.js';
 export * from './gamification/index.js';
 export * as remoteidModule from './remoteid/index.js';
+export * from './evidence/index.js';
 
 // ============================================================
 // REMOTE ID / ASTM F3411 NAMESPACE

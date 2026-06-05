@@ -6,11 +6,15 @@
  *
  *   Layer 1 (Perception): Consolidation events from spatial memory
  *   Layer 2 (Encoding):   Semantic embeddings via MnemoPay recall engine
- *   Layer 3 (Executive):  Agent FICO scoring + RL feedback loop
+ *   Layer 3 (Executive):  Agent Credit Score + RL feedback loop
  *
  * Every consolidation, tier change, settlement, and spoofing incident
  * is persisted to MnemoPay for cross-session recall, fleet-wide
  * behavioral analysis, and insurance dispute evidence.
+ *
+ * Trademark notice: FICO is a registered trademark of Fair Isaac Corporation.
+ * MnemoPay's Agent Credit Score is a FICO-style behavioral metric (300-850),
+ * not affiliated with or endorsed by Fair Isaac Corporation.
  */
 import type { ConsolidationEvent } from '../types/index.js';
 
@@ -19,6 +23,10 @@ interface MnemoPaySDK {
   remember(content: string, metadata?: Record<string, unknown>): unknown;
   recall(query: string, options?: Record<string, unknown>): Promise<Array<{ content: string; score: number; id: string }>>;
   rlFeedback(ids: string[], reward: number, alpha?: number): Promise<void>;
+  /** Preferred: returns the Agent Credit Score (300-850, FICO-style; not
+   *  affiliated with Fair Isaac Corporation). */
+  getAgentCreditScore?(): { score: number; tier: string };
+  /** @deprecated Use getAgentCreditScore(). Will be removed in v2.0.0. */
   getAgentFICO?(): { score: number; tier: string };
 }
 
@@ -142,12 +150,31 @@ export class ElephantMemory {
     return this.sdk.recall(query, { limit });
   }
 
-  // ── Layer 3: Executive Monitor (FICO + RL) ──────────────
+  // ── Layer 3: Executive Monitor (Agent Credit Score + RL) ─
 
-  /** Get Agent FICO score for this robot (if available) */
+  /**
+   * Get the Agent Credit Score for this robot (if available).
+   *
+   * Returns the 300-850 behavioral score from the wrapped MnemoPay SDK.
+   * Prefers the new `getAgentCreditScore()` method; falls back to the
+   * legacy `getAgentFICO()` for SDKs older than the trademark scrub.
+   */
+  getAgentCreditScore(): { score: number; tier: string } | null {
+    if (this.sdk.getAgentCreditScore) return this.sdk.getAgentCreditScore();
+    if (this.sdk.getAgentFICO) return this.sdk.getAgentFICO();
+    return null;
+  }
+
+  /**
+   * @deprecated Use `getAgentCreditScore()`. Will be removed in v2.0.0.
+   *
+   * Trademark notice: FICO is a registered trademark of Fair Isaac
+   * Corporation. MnemoPay's Agent Credit Score is not affiliated with
+   * Fair Isaac Corporation.
+   */
   getFICOScore(): { score: number; tier: string } | null {
-    if (!this.sdk.getAgentFICO) return null;
-    return this.sdk.getAgentFICO();
+    warnFICODeprecated();
+    return this.getAgentCreditScore();
   }
 
   /** Reinforce recent memories based on outcome quality */
@@ -160,4 +187,24 @@ export class ElephantMemory {
   async reinforceMemories(ids: string[], reward: number, alpha = 0.1): Promise<void> {
     await this.sdk.rlFeedback(ids, reward, alpha);
   }
+}
+
+// ── Deprecation warning helper ───────────────────────────────────────────
+
+let _warnedFICODeprecated = false;
+
+/**
+ * Warn once per process when a caller uses the deprecated `getFICOScore()`
+ * alias. Single boolean flag avoids log spam in production loops.
+ */
+function warnFICODeprecated(): void {
+  if (_warnedFICODeprecated) return;
+  _warnedFICODeprecated = true;
+  // eslint-disable-next-line no-console
+  console.warn(
+    '[gridstamp] ElephantMemory.getFICOScore() is deprecated and will be ' +
+      'removed in v2.0.0. Use getAgentCreditScore() instead. FICO is a ' +
+      'registered trademark of Fair Isaac Corporation; MnemoPay is not ' +
+      'affiliated with or endorsed by Fair Isaac Corporation.',
+  );
 }

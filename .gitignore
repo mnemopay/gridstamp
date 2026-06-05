@@ -33,3 +33,4 @@ mcp-publisher.tar.gz
 # Benchmark run artifacts
 benchmark/longmemeval/results/
 proof-audit.ndjson
+gtm/
