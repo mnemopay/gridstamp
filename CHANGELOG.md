@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.3.1] - 2026-06-10
+
+Stable release of the 1.3.1-beta.1 content, promoted to `latest` the same day
+(beta soak was green; the only test failures are the long-documented
+pre-existing stress-suite issues, identical in 1.3.0).
+
 ## [1.3.1-beta.1] - 2026-06-10
 
 Published to npm under the `beta` dist-tag.
