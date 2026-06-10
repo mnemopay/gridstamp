@@ -457,43 +457,45 @@ function handleTool(name: string, args: any): any {
 
 // ─── MCP Server ─────────────────────────────────────────────────────────────
 
-const server = new Server(
-  { name: "GridStamp", version: "1.1.1" },
-  { capabilities: { tools: {} } },
-);
+function createServer() {
+  const server = new Server(
+    { name: "GridStamp", version: "1.3.0" },
+    { capabilities: { tools: {} } },
+  );
 
-server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: TOOLS }));
+  server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: TOOLS }));
 
-server.setRequestHandler(CallToolRequestSchema, async (request) => {
-  const { name, arguments: args } = request.params;
-  const portalKey = portalStore.getStore();
-  const start = Date.now();
-  let result: any;
-  try {
-    result = handleTool(name, args || {});
-  } catch (e: any) {
-    result = { content: [{ type: "text", text: `Error: ${e.message}` }], isError: true };
-  }
-  if (portalKey?.apiKey) {
-    const ms = Date.now() - start;
-    // Portal telemetry is fire-and-forget with a 2s timeout so a slow/dead
-    // portal never blocks a tool response.
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 2000);
-    fetch(`${PORTAL_URL}/portal/log-usage`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        api_key: portalKey.apiKey,
-        product: "gridstamp",
-        tool: name,
-        response_ms: ms,
-      }),
-      signal: controller.signal,
-    }).catch(() => {}).finally(() => clearTimeout(timer));
-  }
-  return result;
-});
+  server.setRequestHandler(CallToolRequestSchema, async (request) => {
+    const { name, arguments: args } = request.params;
+    const portalKey = portalStore.getStore();
+    const start = Date.now();
+    let result: any;
+    try {
+      result = handleTool(name, args || {});
+    } catch (e: any) {
+      result = { content: [{ type: "text", text: `Error: ${e.message}` }], isError: true };
+    }
+    if (portalKey?.apiKey) {
+      const ms = Date.now() - start;
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 2000);
+      fetch(`${PORTAL_URL}/portal/log-usage`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          api_key: portalKey.apiKey,
+          product: "gridstamp",
+          tool: name,
+          response_ms: ms,
+        }),
+        signal: controller.signal,
+      }).catch(() => {}).finally(() => clearTimeout(timer));
+    }
+    return result;
+  });
+
+  return server;
+}
 
 // ─── Start ──────────────────────────────────────────────────────────────────
 
@@ -563,11 +565,14 @@ if (useHttp) {
       return;
     }
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: () => crypto.randomUUID() });
-    const sid = (transport as any).sessionId || crypto.randomUUID();
-    streamTransports[sid] = transport;
-    transport.onclose = async () => { delete streamTransports[sid]; };
+    const server = createServer();
     await server.connect(transport);
     await transport.handleRequest(req, res, req.body);
+    const sid = transport.sessionId;
+    if (sid) {
+      streamTransports[sid] = transport;
+      transport.onclose = async () => { delete streamTransports[sid]; };
+    }
   });
 
   // SSE fallback
@@ -580,6 +585,7 @@ if (useHttp) {
     const transport = new SSEServerTransport("/messages", res);
     sseTransports[transport.sessionId] = transport;
     transport.onclose = async () => { delete sseTransports[transport.sessionId]; };
+    const server = createServer();
     await server.connect(transport);
   });
 
@@ -610,6 +616,7 @@ if (useHttp) {
   });
 } else {
   const transport = new StdioServerTransport();
+  const server = createServer();
   await server.connect(transport);
   console.error(`[gridstamp-mcp] stdio mode | Robot: ${ROBOT_ID}`);
 }
