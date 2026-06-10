@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.3.1-beta.1] - 2026-06-10
+
+Published to npm under the `beta` dist-tag.
+
+- Fix concurrent MCP HTTP sessions (`64e4f26`).
+- Resolve Dependabot audit findings; vitest at 4.1.8 (patched line).
+- Test status at publish: 318/320 passing. The 2 failures are the documented
+  pre-existing stress-suite issues (ProofChain chain-validation bug tracked in
+  the security backlog + Windows/Node heap-growth flakiness) — see the
+  1.3.0-beta.1 known-issues notes below; no regressions from this release.
+
 ## [1.3.0-beta.1] - 2026-04-23
 
 ### IETF COSE Merkle Tree Proofs terminology + RFC 9052 envelope
