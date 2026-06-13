@@ -342,6 +342,7 @@ export enum ThreatType {
   MEMORY_POISONING = 'memory-poisoning',
   CAMERA_TAMPERING = 'camera-tampering',
   MAN_IN_THE_MIDDLE = 'mitm',
+  LOCATION_SPOOF = 'location-spoof',
 }
 
 export enum ThreatSeverity {

@@ -4,4 +4,5 @@ export {
   checkDepthIntegrity,
   CanarySystem,
   FrameIntegrityChecker,
+  LocationSpoofDetector,
 } from './detector.js';

@@ -1,13 +1,14 @@
 /**
  * Anti-Spoofing Detection Engine
  *
- * Defends against 6 attack vectors:
+ * Defends against 7 attack vectors:
  * 1. REPLAY ATTACK — replaying recorded camera feeds
  * 2. ADVERSARIAL PATCHES — AI-generated visual perturbations
  * 3. DEPTH INJECTION — fake depth data to fool verification
  * 4. MEMORY POISONING — corrupting spatial memory to accept wrong locations
  * 5. CAMERA TAMPERING — physical obstruction or replacement
  * 6. MAN-IN-THE-MIDDLE — intercepting and modifying frame data in transit
+ * 7. LOCATION SPOOFING — GNSS/GPS spoofing & teleport attacks on the pose claim
  *
  * Defense principles:
  * - Defense in depth: every layer checks independently
@@ -23,6 +24,7 @@ import type {
   FrameIntegrity,
 } from '../types/index.js';
 import { verifyFrame, sha256 } from '../utils/crypto.js';
+import { vec3Distance } from '../utils/math.js';
 
 // ============================================================
 // REPLAY ATTACK DETECTION
@@ -517,6 +519,148 @@ export class FrameIntegrityChecker {
 
   reset(): void {
     this.replayDetector.reset();
+  }
+}
+
+// ============================================================
+// LOCATION / GNSS SPOOF DETECTION
+// ============================================================
+
+/**
+ * Detect GNSS/GPS spoofing and teleport attacks against a frame's pose claim.
+ *
+ * A spoofed location is one of the cheapest ways to fake proof-of-presence: a
+ * robot that never visited a place reports it was there. Visual checks alone
+ * miss this when the attacker controls the position feed. This gate applies
+ * kinematic plausibility to the *sequence* of pose claims — the signatures of a
+ * spoof pull-off (a stationary unit suddenly jumps; an implied velocity or
+ * acceleration no physical platform can produce; pose time running backwards):
+ *
+ *  1. TELEPORT — implied speed between consecutive poses exceeds `maxSpeedMps`.
+ *  2. IMPOSSIBLE ACCELERATION — change in implied speed exceeds `maxAccelMps2`.
+ *  3. STATIC JUMP — a near-stationary unit (last speed < `staticSpeedMps`)
+ *     instantly displaces more than `staticJumpMeters` (classic GNSS pull-off).
+ *  4. POSE TIME REGRESSION — pose timestamp goes backwards (replayed fix).
+ *
+ * Defaults are tuned for ground/aerial autonomous platforms and are fully
+ * configurable. Frames with no `pose` are passed through (nothing to assess).
+ * This is a kinematic plausibility gate, NOT a signal-level GNSS receiver check —
+ * pair it with hardware-attested capture for a complete proof-of-presence story.
+ */
+export class LocationSpoofDetector {
+  private lastPose: { position: { x: number; y: number; z: number }; timestamp: number } | null = null;
+  private lastSpeedMps: number | null = null;
+
+  constructor(
+    private readonly maxSpeedMps: number = 50, // 180 km/h — generous for ground/aerial robots
+    private readonly maxAccelMps2: number = 30, // ~3g; above this is not a physical platform
+    private readonly staticJumpMeters: number = 5,
+    private readonly staticSpeedMps: number = 0.3,
+  ) {}
+
+  /**
+   * Check a frame's pose claim for spoofing indicators.
+   * Returns threats found (empty = clean, or no pose to assess).
+   */
+  check(frame: CameraFrame): ThreatDetection[] {
+    const threats: ThreatDetection[] = [];
+    const pose = frame.pose;
+    if (!pose) return threats; // nothing to assess
+
+    if (this.lastPose === null) {
+      this.lastPose = { position: pose.position, timestamp: pose.timestamp };
+      return threats;
+    }
+
+    const dtSec = (pose.timestamp - this.lastPose.timestamp) / 1000;
+
+    // 4. Pose time regression — a fix that travels backwards in time is replayed/forged.
+    if (dtSec < 0) {
+      threats.push({
+        type: 'location-spoof' as ThreatType,
+        severity: 'critical' as ThreatSeverity,
+        confidence: 0.95,
+        details: `Pose timestamp regressed by ${(-dtSec).toFixed(2)}s. Replayed or forged location fix.`,
+        frameId: frame.id,
+        timestamp: Date.now(),
+        mitigationApplied: true,
+      });
+      // Don't compute kinematics on a negative interval.
+      this.lastPose = { position: pose.position, timestamp: pose.timestamp };
+      return threats;
+    }
+
+    const dist = vec3Distance(this.lastPose.position, pose.position);
+
+    if (dtSec === 0) {
+      // Two poses at the same instant but different places = impossible.
+      if (dist > this.staticJumpMeters) {
+        threats.push({
+          type: 'location-spoof' as ThreatType,
+          severity: 'critical' as ThreatSeverity,
+          confidence: 0.9,
+          details: `Two pose claims at the same timestamp ${dist.toFixed(1)}m apart. Impossible displacement.`,
+          frameId: frame.id,
+          timestamp: Date.now(),
+          mitigationApplied: true,
+        });
+      }
+      this.lastPose = { position: pose.position, timestamp: pose.timestamp };
+      return threats;
+    }
+
+    const speedMps = dist / dtSec;
+
+    // 1. Teleport — implied speed beyond any physical platform.
+    if (speedMps > this.maxSpeedMps) {
+      threats.push({
+        type: 'location-spoof' as ThreatType,
+        severity: 'critical' as ThreatSeverity,
+        confidence: Math.min(0.99, 0.8 + (speedMps / this.maxSpeedMps - 1) * 0.1),
+        details: `Implied speed ${speedMps.toFixed(1)} m/s exceeds max ${this.maxSpeedMps} m/s (moved ${dist.toFixed(1)}m in ${dtSec.toFixed(2)}s). Teleport / GPS spoof.`,
+        frameId: frame.id,
+        timestamp: Date.now(),
+        mitigationApplied: true,
+      });
+    }
+
+    // 2. Impossible acceleration.
+    if (this.lastSpeedMps !== null) {
+      const accel = Math.abs(speedMps - this.lastSpeedMps) / dtSec;
+      if (accel > this.maxAccelMps2) {
+        threats.push({
+          type: 'location-spoof' as ThreatType,
+          severity: 'high' as ThreatSeverity,
+          confidence: 0.8,
+          details: `Implied acceleration ${accel.toFixed(1)} m/s^2 exceeds max ${this.maxAccelMps2} m/s^2. Not a physical platform.`,
+          frameId: frame.id,
+          timestamp: Date.now(),
+          mitigationApplied: true,
+        });
+      }
+
+      // 3. Static jump — was effectively stationary, then displaced far in one step.
+      if (this.lastSpeedMps < this.staticSpeedMps && dist > this.staticJumpMeters) {
+        threats.push({
+          type: 'location-spoof' as ThreatType,
+          severity: 'high' as ThreatSeverity,
+          confidence: 0.75,
+          details: `Stationary unit (prev ${this.lastSpeedMps.toFixed(2)} m/s) jumped ${dist.toFixed(1)}m in one step. Classic GNSS pull-off signature.`,
+          frameId: frame.id,
+          timestamp: Date.now(),
+          mitigationApplied: true,
+        });
+      }
+    }
+
+    this.lastPose = { position: pose.position, timestamp: pose.timestamp };
+    this.lastSpeedMps = speedMps;
+    return threats;
+  }
+
+  reset(): void {
+    this.lastPose = null;
+    this.lastSpeedMps = null;
   }
 }
 
