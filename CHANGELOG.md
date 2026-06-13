@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.4.0] - 2026-06-13
+
+- Add `LocationSpoofDetector` (antispoofing): a kinematic-plausibility gate that
+  detects GNSS/GPS spoofing and teleport attacks against a frame's pose claim —
+  impossible implied velocity, impossible acceleration, the stationary-then-jump
+  GNSS pull-off signature, and pose-timestamp regression. Standalone and
+  non-breaking; exported from `gridstamp/antispoofing`. Configurable thresholds
+  (`maxSpeedMps`, `maxAccelMps2`, `staticJumpMeters`, `staticSpeedMps`). Frames
+  with no pose pass through unchanged. 9 new tests. This is a kinematic gate, not
+  a signal-level receiver check — pair with hardware-attested capture for a full
+  proof-of-presence story.
+
 ## [1.3.1] - 2026-06-10
 
 Stable release of the 1.3.1-beta.1 content, promoted to `latest` the same day

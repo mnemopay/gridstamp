@@ -114,6 +114,7 @@ This means a fleet operator or insurance underwriter can verify the complete his
 - Monotonic sequence numbers prevent replay attacks
 - Canary landmarks detect memory poisoning
 - Constant-time HMAC comparison prevents timing attacks
+- Kinematic plausibility gate (`LocationSpoofDetector`) catches GNSS/GPS spoofing and teleport attacks on the pose claim
 - Fail-closed: any integrity violation blocks payment
 
 ## Modules
