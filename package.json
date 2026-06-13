@@ -94,5 +94,8 @@
     "merkletreejs": "^0.4.0",
     "sharp": "^0.33.0",
     "ssim.js": "^3.5.0"
+  },
+  "overrides": {
+    "esbuild": ">=0.28.1"
   }
 }
