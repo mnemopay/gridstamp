@@ -1,0 +1,13 @@
+node_modules
+dist
+.git
+.env
+.env.*
+.claude
+.mcp-publisher*
+mcp-publisher*
+*.key
+coverage
+tmp
+site
+tests
