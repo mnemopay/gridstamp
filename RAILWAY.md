@@ -43,3 +43,14 @@ The Railway deployment is healthy. Its public service domain returned health
 401 for a missing key, and 403 for an invalid key. Namecheap now contains the
 Railway CNAME and ownership TXT; unrelated records were read back unchanged.
 DNS caches and Railway certificate issuance may delay the custom-domain cutover.
+
+An authenticated local MCP test also created a stamp, restarted the process
+using the same directory and signing secret, and verified the persisted stamp
+with `valid: true` and `tampered: false`. The portal key checker was a local
+test fixture; this does not certify a real customer's production API key.
+
+At final verification, Google and Cloudflare DNS both returned the expected
+ownership TXT and Railway CNAME. Railway still reported
+`CERTIFICATE_STATUS_TYPE_VALIDATING_OWNERSHIP`, so custom-domain HTTPS was not
+yet working. The verified temporary endpoint is
+`https://gridstamp-production.up.railway.app/mcp`.
