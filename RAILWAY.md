@@ -4,6 +4,11 @@ Project: `mnemopay-gateway` (`dacdbca2-2951-4b4a-8fad-a75e1b82587d`).
 Service: `gridstamp` (`7873b778-a06a-4bd2-ad41-6749ec182271`).
 Environment: `production`.
 
+Serverless auto-sleep is enabled (`deploy.sleepApplication = true`). Railway
+sleeps the service when idle and wakes it on incoming traffic. The first
+request may take longer while it wakes. Avoid periodic uptime probes that
+keep the service active. The persistent volume remains attached while asleep.
+
 The Docker build compiles TypeScript from source. Do not rely on uploading
 the gitignored `dist/` directory. HTTP serves port 3201 and `/health` is the
 deployment health check.
