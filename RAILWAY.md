@@ -59,3 +59,8 @@ ownership TXT and Railway CNAME. Railway still reported
 `CERTIFICATE_STATUS_TYPE_VALIDATING_OWNERSHIP`, so custom-domain HTTPS was not
 yet working. The verified temporary endpoint is
 `https://gridstamp-production.up.railway.app/mcp`.
+
+Follow-up: Railway issued valid certificates and verified ownership.
+`https://gridstamp.mnemopay.com/health` returned HTTP 200 with normal TLS
+verification on 2026-10-23. Serverless sleep-on-idle is enabled and persisted
+in railway.toml; the service must be redeployed to apply it to a container.
