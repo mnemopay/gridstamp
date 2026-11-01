@@ -1,5 +1,23 @@
 # Changelog
 
+## [1.4.2] - 2026-11-01
+
+**Fixes a packaging bug that made 1.4.0 and 1.4.1 unusable.** Those releases were published
+with only 2 of the 128 compiled files in `dist/` (the repo has no `files` list and
+`.gitignore` excludes `dist/`, `*.d.ts` and `*.map`, so npm only packed the entry points
+it could infer). `import 'gridstamp'` failed with `Cannot find module .../dist/types/index.js`,
+every subpath export (`gridstamp/perception`, `/memory`, ...) pointed at missing files, and
+no TypeScript types shipped. The same releases also published internal files (`src/`,
+`tests/`, `benchmark/`, `Dockerfile`, `fly.toml`, `CLAUDE.md`, `.cursorrules`, `RAILWAY.md`).
+
+- Add a `files` whitelist to `package.json`: `dist`, `README.md`, `LICENSE`,
+  `THIRD_PARTY_LICENSES.md`, `CHANGELOG.md`. All 128 build files now ship (including
+  `dist/types/` and the `.d.ts` files); nothing internal does.
+- Verified by packing, installing the tarball into an empty folder and importing the
+  main entry and every subpath export.
+- No API or behaviour change. MCP server reports version 1.4.2.
+- If you are on 1.4.0 or 1.4.1, upgrade to 1.4.2.
+
 ## [1.4.1] - 2026-10-31
 
 Dependency security update. No API change.

@@ -459,7 +459,7 @@ function handleTool(name: string, args: any): any {
 
 function createServer() {
   const server = new Server(
-    { name: "GridStamp", version: "1.4.1" },
+    { name: "GridStamp", version: "1.4.2" },
     { capabilities: { tools: {} } },
   );
 
@@ -549,7 +549,7 @@ if (useHttp) {
   // Smithery server card
   app.get("/.well-known/mcp/server-card.json", (_req, res) => {
     res.json({
-      serverInfo: { name: "GridStamp", version: "1.4.1" },
+      serverInfo: { name: "GridStamp", version: "1.4.2" },
       authentication: { required: REQUIRE_AUTH },
       tools: TOOLS,
       resources: [],
