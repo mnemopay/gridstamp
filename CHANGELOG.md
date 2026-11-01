@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.4.1] - 2026-10-31
+
+Dependency security update. No API change.
+
+- Upgrade `sharp` ^0.33.0 -> ^0.35.5 to clear the high-severity advisories
+  GHSA-f88m-g3jw-g9cj (libvips) and GHSA-rgj7-g3m4-5g8c (libheif); `npm audit
+  --omit=dev` now reports 0 vulnerabilities. GridStamp source does not import
+  `sharp` directly, so no code changes were needed.
+- Raise `@mnemopay/sdk` ^1.12.0 -> ^1.15.0.
+- Minimum Node is now >=20.9.0 (required by sharp 0.35; was >=20.0.0).
+- MCP server reports version 1.4.1.
+- `@anthropic-ai/sdk` intentionally left at ^0.54.0.
+
 ## [1.4.0] - 2026-06-13
 
 - Add `LocationSpoofDetector` (antispoofing): a kinematic-plausibility gate that
