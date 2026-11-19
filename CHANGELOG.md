@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.4.3] - 2026-11-18
+
+Dependency security update. No API or behaviour change.
+
+- Lockfile refresh clears the 2 moderate advisories in production dependencies, both in `hono` /
+  `@hono/node-server` (pulled in by `@modelcontextprotocol/sdk`): now `hono` 4.13.19 and
+  `@hono/node-server` 2.1.9. `npm audit --omit=dev` reports 0 vulnerabilities.
+- `@mnemopay/sdk` ^1.15.0 -> ^1.17.0. Its local-embedding stack (`@huggingface/transformers` +
+  onnxruntime, ~470 MB) is now optional; GridStamp never loads it, so `npm install --omit=optional`
+  gives a much smaller install.
+- MCP server reports version 1.4.3.
+
 ## [1.4.2] - 2026-11-01
 
 **Fixes a packaging bug that made 1.4.0 and 1.4.1 unusable.** Those releases were published
