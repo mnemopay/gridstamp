@@ -1,7 +1,7 @@
 {
   "name": "gridstamp",
   "mcpName": "com.mnemopay/gridstamp",
-  "version": "1.4.2",
+  "version": "1.4.3",
   "description": "Cryptographic dispute evidence for autonomous fleets. Tamper-evident spatial receipts for AV insurance, logistics proof-of-delivery, and AR anti-cheat. 91% spoof detection in stress tests at fleet scale.",
   "type": "module",
   "main": "dist/index.js",
@@ -96,7 +96,7 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.54.0",
-    "@mnemopay/sdk": "^1.15.0",
+    "@mnemopay/sdk": "^1.17.0",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "cbor-x": "^1.6.4",
     "express": "^4.22.3",
