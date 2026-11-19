@@ -305,6 +305,23 @@ export function computeSpatialMetrics(
 // SPATIAL PROOF GENERATION
 // ============================================================
 
+/**
+ * Proof timestamps never go backwards within a process.
+ *
+ * Date.now() is the wall clock, and operating systems step it backwards when they
+ * correct drift (NTP / Windows time sync: steps of a few ms are routine). A proof
+ * chain requires non-decreasing timestamps, so a raw Date.now() made a legitimate
+ * robot's chain fail verification after an ordinary clock correction. If the clock
+ * steps back, the last issued time is reused instead. It can then be ahead of the
+ * wall clock by at most the size of the step, which verifySpatialProofIntegrity's
+ * clock-skew tolerance absorbs.
+ */
+let lastProofTimestamp = 0;
+export function nextProofTimestamp(now: number = Date.now()): number {
+  lastProofTimestamp = now > lastProofTimestamp ? now : lastProofTimestamp;
+  return lastProofTimestamp;
+}
+
 const DEFAULT_THRESHOLDS: VerificationThresholds = {
   minSSIM: 0.75,
   maxLPIPS: 0.25,
@@ -363,7 +380,7 @@ export function generateSpatialProof(
 
   // Build proof payload
   const proofId = generateNonce(16);
-  const timestamp = Date.now();
+  const timestamp = nextProofTimestamp();
 
   // Sign the proof — includes prevProofHash so chain position is cryptographically bound
   const proofKey = deriveKey(hmacSecret, 'spatial-proof');
@@ -408,13 +425,15 @@ export function verifySpatialProofIntegrity(
   proof: SpatialProof,
   hmacSecret: string,
   maxAgeMs: number = 300_000, // 5 minute max proof age
+  /** How far ahead of this machine's clock a proof may be: clock steps and robot/verifier skew. Replay is stopped by the nonce and maxAgeMs, not this. */
+  clockSkewToleranceMs: number = 1_000,
 ): { valid: boolean; reason?: string } {
   // Check proof age
   const age = Date.now() - proof.timestamp;
   if (age > maxAgeMs) {
     return { valid: false, reason: `Proof expired: age ${age}ms > max ${maxAgeMs}ms` };
   }
-  if (age < 0) {
+  if (age < -clockSkewToleranceMs) {
     return { valid: false, reason: 'Proof timestamp is in the future' };
   }
 
