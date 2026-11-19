@@ -1,5 +1,10 @@
 # Changelog
 
+## [1.4.4] - 2026-11-18
+
+### Fixed
+- Proof chains no longer fail verification after an ordinary OS clock correction. Proof timestamps came from the wall clock, which time sync steps backwards by a few ms; chains require non-decreasing timestamps. Timestamps now never go backwards within a process (`nextProofTimestamp`), and `verifySpatialProofIntegrity` accepts proofs up to `clockSkewToleranceMs` (default 1000) ahead of its clock. stress-3m: 100/100 chains valid (was 97-99). (#5, #6)
+
 ## [1.4.3] - 2026-11-18
 
 Dependency security update. No API or behaviour change.
