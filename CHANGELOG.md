@@ -1,5 +1,63 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed (behaviour): proof-of-location now checks against a stored map
+- **`agent.verifySpatial()` and `runProofAgent()` no longer self-verify.** Through 1.4.4 the
+  "expected render" was the captured frame itself, so every spatial proof passed by
+  construction, whatever pose was claimed. They now render the expected view from a stored
+  Gaussian-splat map at the **claimed** pose and compare it with the captured frame.
+- **No map, no pass.** If no map covers the claimed pose, the proof is signed with
+  `passed: false`, `verification: "no_reference_map"` and composite 0, and `settle()` /
+  `createSettlement` refuse it. Existing integrations that call `verifySpatial()` / `settle()`
+  without configuring a map will now fail where they used to pass. Configure
+  `createAgent({ referenceMap, ... })` (a `SplatScene` or `ReferenceMapStore`) with
+  `cameras[0].stereo.intrinsics` set; for `runProofAgent` pass `referenceMap` + `intrinsics`.
+
+### Added
+- `gridstamp/render`: CPU 3D Gaussian-splat renderer in pure TypeScript (`renderSplatScene`:
+  EWA projection, depth sort, front-to-back alpha compositing, SH degree 0 colour, RGB + depth
+  output), `scaleIntrinsics`, `resampleImage`, and map loaders `loadSpzScene` (SPZ v4 ZSTD,
+  legacy v2/v3 gzip; v4 needs Node with zlib ZSTD, 22.15+/23.8+), `loadPlyScene` (3DGS PLY,
+  binary or ascii), `loadSplatScene` (sniffs the format).
+- `verifyAgainstReferenceMap()`, `ReferenceMapStore`, `generateUnverifiedProof()`,
+  `sceneContentHash()`. The proof's `memoryMerkleRoot` is the map's SHA-256 (file hash for
+  loaded maps) instead of the old `'pending-merkle-root'` placeholder.
+- Real LPIPS via `onnxruntime-node` (new **optional peer dependency**): `computeLpips()`,
+  `onnxLpips()`. No weights are shipped or downloaded; export them with
+  `scripts/export-lpips-onnx.py` and set `GRIDSTAMP_LPIPS_ONNX` or
+  `verificationOptions.lpips.modelPath`. Matches PyTorch `lpips` 0.1.4 (AlexNet) on a fixed
+  test pair. Without a runtime or model it falls back to `approximateLPIPS`.
+- `SpatialMetrics.lpipsMethod` (`'onnx-alexnet' | 'onnx-squeezenet' | 'onnx-vgg' |
+  'onnx-unknown' | 'approx' | 'none'`) records which perceptual metric ran.
+  `SpatialProof.verification` (`'reference_map' | 'no_reference_map' | 'caller_supplied'`),
+  `referenceMapId` and `verificationNote` record what the frame was compared against.
+  These fields are not in the HMAC payload.
+- `GridStampConfig.referenceMap` and `GridStampConfig.verificationOptions`
+  (`renderWidth`, `lpips`).
+- `computeSpatialMetrics` takes an optional precomputed LPIPS value; `generateSpatialProof`
+  takes an optional `SpatialProofOptions` last argument. `DEFAULT_VERIFICATION_THRESHOLDS`
+  is exported. Existing call signatures are unchanged; proofs from `generateSpatialProof`
+  are labelled `verification: 'caller_supplied'`.
+- Tests: renderer correctness (projected pixel, colour, depth, footprint, occlusion order,
+  blending), SPZ v4/v3 and PLY decoding, and discrimination on a synthetic 928-Gaussian room
+  (true pose passes; claimed pose 2 m off, 30 degrees off, or a frame from another room fails).
+  ONNX LPIPS tests run when `GRIDSTAMP_LPIPS_ONNX` is set and are skipped otherwise.
+
+### Fixed
+- `verificationThresholds` given as a partial object were passed through unmerged, so any
+  missing field made every comparison false. They are now merged with the defaults.
+
+### Docs
+- README: replaced "100% verification pass" and the "91% spoof detection" / "proven at scale"
+  framing. The 100% figure came from self-verification (render = copy of the frame), and the
+  91% figure is an assumed detection probability inside the fleet simulation, not a
+  measurement. Added measured discrimination scores and latencies, and their limits.
+- `package.json` description no longer claims 91% spoof detection.
+- THIRD_PARTY_LICENSES: renderer provenance (clean-room), SPZ (MIT) attribution, LPIPS weight
+  licences (BSD-2-Clause linear layers; torchvision ImageNet backbone with dataset-derived terms,
+  which is why weights are not bundled).
+
 ## [1.4.4] - 2026-11-18
 
 ### Fixed

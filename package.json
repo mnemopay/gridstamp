@@ -2,7 +2,7 @@
   "name": "gridstamp",
   "mcpName": "com.mnemopay/gridstamp",
   "version": "1.4.4",
-  "description": "Cryptographic dispute evidence for autonomous fleets. Tamper-evident spatial receipts for AV insurance, logistics proof-of-delivery, and AR anti-cheat. 91% spoof detection in stress tests at fleet scale.",
+  "description": "Cryptographic dispute evidence for autonomous fleets. Tamper-evident spatial receipts for AV insurance, logistics proof-of-delivery, and AR anti-cheat. Proof-of-location checks camera frames against views rendered from a stored Gaussian-splat map.",
   "type": "module",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
@@ -44,6 +44,10 @@
     "./gamification": {
       "import": "./dist/gamification/index.js",
       "types": "./dist/gamification/index.d.ts"
+    },
+    "./render": {
+      "import": "./dist/render/index.js",
+      "types": "./dist/render/index.d.ts"
     }
   },
   "scripts": {
@@ -103,6 +107,14 @@
     "merkletreejs": "^0.4.0",
     "sharp": "^0.35.5",
     "ssim.js": "^3.5.0"
+  },
+  "peerDependencies": {
+    "onnxruntime-node": ">=1.17.0"
+  },
+  "peerDependenciesMeta": {
+    "onnxruntime-node": {
+      "optional": true
+    }
   },
   "overrides": {
     "esbuild": ">=0.28.1"

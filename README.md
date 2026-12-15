@@ -6,18 +6,28 @@
 
 When a robot causes an incident — a delivery goes missing, an AMR damages inventory, an AV is involved in a collision — the question that decides who pays is always the same: *where was it, exactly, and can you prove it?*
 
-GridStamp is the evidence layer. Every operation produces a tamper-evident spatial receipt: HMAC-signed camera frames, Merkle-rooted memory, cryptographic proof-of-location. The receipts hold up under replay, adversarial patches, depth-injection, and GPS spoofing — tested at fleet scale.
+GridStamp is the evidence layer. Every operation produces a tamper-evident spatial receipt: HMAC-signed camera frames, Merkle-rooted memory, and proof-of-location that checks the camera frame against the view rendered from a stored 3D map at the claimed pose. The receipts are built to resist replay, adversarial patches, depth injection, and GPS spoofing; see below for what is measured and what is not.
 
-### Proven at scale
+### What is measured
 
-In a 92-day simulation with 5,500 agents across 20 fleets and 8 cities, parameterised with publicly disclosed fleet data from Waymo, Tesla, Starship Technologies, Coco Robotics, Serve Robotics, and commercial drone operators (GridStamp is not affiliated with or endorsed by any of them; parameters come from public filings and press releases):
+**Proof-of-location (after 1.4.4, currently unreleased).** The expected view is rendered from a stored Gaussian-splat map at the *claimed* pose and compared with the captured frame. Measured on a synthetic 928-Gaussian room (`tests/verification/reference-verify.test.ts`, `tests/verification/lpips.test.ts`), frame captured with 1 cm / 0.3° pose error and sensor noise, 160x120:
 
-- **14.55M operations** processed (fleet simulation)
-- **99,911 operations** in 43 seconds — **2,323 ops/sec** (100K stress test)
-- **100%** replay detection, **100%** HMAC tamper detection, **100%** verification pass
-- **200 concurrent robots**, 80,000 proof chain links, all chains valid
-- **p99 latency: 0.86ms** per spatial proof generation
-- Rigorous test suite with 100K production stress bench
+| Claim checked against the map | SSIM | LPIPS (AlexNet, ONNX) | Depth MAE | Composite | Result |
+|---|---|---|---|---|---|
+| True pose | 0.879 | 0.107 | 0.08 m | 0.872 | **pass** |
+| Claimed pose 2 m to the side | 0.331 | 0.540 | 0.84 m | 0.270 | **fail** |
+| Claimed heading rotated 30° | 0.256 | 0.578 | 1.00 m | 0.229 | **fail** |
+| Frame from a different room | 0.408 | 0.622 | 0.63 m | 0.277 | **fail** |
+
+With default thresholds the synthetic test already fails claims more than about 0.25 m or 5° off. These are synthetic numbers: thresholds have **not** been calibrated on real captures and real maps, where render quality, lighting and moving objects will lower true-pose scores. Without a map covering the claimed pose, the proof fails with `verification: "no_reference_map"`.
+
+Latency on a laptop CPU (Node 25, no GPU): render plus compare at 160x120 for the 928-Gaussian room has a median of 45 ms (p99 73 ms) with the built-in LPIPS approximation, and 75 ms (p99 127 ms) with ONNX AlexNet LPIPS. Rendering a 100,000-Gaussian map at 160x120 takes about 0.4 s.
+
+**Earlier stress numbers, and what they do and don't cover:**
+
+- **99,911 operations in 43 seconds, 2,323 ops/sec, p99 0.86 ms per proof** (`tests/stress/production-100k.test.ts`): proof signing, chaining, settlement and replay/tamper checks on 32x32 frames. The expected render was **a copy of the captured frame**, so no image comparison could fail. These numbers measure the crypto and bookkeeping path, not location verification. They were not re-run for this change.
+- **100%** replay detection and **100%** HMAC tamper detection in that test; **200 concurrent robots**, 80,000 proof chain links, all chains valid.
+- The **92-day, 5,500-agent fleet simulation** (14.55M operations; `tests/stress/summer-2026-simulation.bench.ts`) exercises the trust-tier, badge, streak and leaderboard ledger. Spoof detection and verification outcomes in it are random draws at **assumed** rates (97% for attackers, 88% opportunistic). The ~91% spoof detection it prints is therefore an input, not a measurement of GridStamp. The fleet parameters come from public filings and press releases of Waymo, Tesla, Starship Technologies, Coco Robotics, Serve Robotics and drone operators; GridStamp is not affiliated with or endorsed by any of them.
 
 Receipts are designed to be **admissible-grade** evidence for insurance disputes, SLA audits, and regulatory investigations. Final admissibility is jurisdiction-dependent and should be confirmed with counsel for your underwriting market.
 
@@ -27,7 +37,7 @@ Receipts are designed to be **admissible-grade** evidence for insurance disputes
 |---|---|
 | **AV / robotics insurance underwriters** | Reduce loss ratio by resolving location-of-incident disputes with cryptographic evidence instead of he-said/she-said. |
 | **Logistics visibility platforms** (freight, last-mile) | Give shippers verifiable proof-of-delivery their customers can't dispute — upgrade ETAs from claims to receipts. |
-| **AR gaming & location-based apps** | Stop the ~9% of top players who GPS-spoof. Our stress test catches 91% of spoof attempts. |
+| **AR gaming & location-based apps** | Catch GPS-spoofed check-ins: the claimed location is checked against what the camera actually sees, rendered from your map. |
 
 If you're evaluating GridStamp for a pilot, contact: **omiagbogold@icloud.com**.
 
@@ -40,7 +50,7 @@ Six layers, each cryptographically isolated:
 | **Perception** | HMAC-signed camera frames, stereo depth fusion, dual-camera support |
 | **Memory** | 3-tier spatial memory (short/mid/long-term) with Merkle tree integrity |
 | **Navigation** | A* and RRT* pathfinding on 3D occupancy grids, place cells + grid cells |
-| **Verification** | SSIM + LPIPS + depth comparison for spatial proof-of-location |
+| **Verification** | Renders the expected view from a stored Gaussian-splat map at the claimed pose; compares with SSIM + LPIPS + depth |
 | **Anti-Spoofing** | Replay detection, adversarial patch detection, depth injection, canary honeypots |
 | **Gamification** | Trust tiers, capability badges, streak multipliers, zone mastery, fleet leaderboard |
 
@@ -53,17 +63,25 @@ npm install gridstamp
 ## Quick Start
 
 ```typescript
-import { createAgent } from 'gridstamp';
+import { readFileSync } from 'node:fs';
+import { createAgent, loadSplatScene, ReferenceMapStore } from 'gridstamp';
+
+// The stored map of the operating area (.spz or 3DGS .ply)
+const maps = new ReferenceMapStore();
+maps.add(loadSplatScene(readFileSync('dock-b7.ply')));
 
 const agent = createAgent({
   robotId: 'DLV-001',
-  cameras: [{ type: 'oak-d-pro', role: 'foveal', /* ... */ }],
+  cameras: [{ type: 'oak-d-pro', role: 'foveal', /* stereo.intrinsics is used for rendering */ }],
   hmacSecret: process.env.GRIDSTAMP_SECRET, // min 32 chars
+  referenceMap: maps,
 }, cameraDriver);
 
-// Capture and verify
+// Capture, then verify against the view rendered from the map at the claimed pose
 const frame = await agent.see();
 const proof = await agent.verifySpatial();
+// proof.verification: 'reference_map' | 'no_reference_map' (always fails)
+// proof.metrics.lpipsMethod: 'onnx-alexnet' | 'approx' | ...
 
 // Settle payment only if spatial proof passes
 const settlement = await agent.settle({
@@ -73,6 +91,22 @@ const settlement = await agent.settle({
   spatialProof: true,
 });
 ```
+
+## Proof-of-location
+
+`verifySpatial(claimedPose)` and `verifyAgainstReferenceMap()`:
+
+1. find the stored splat map covering the **claimed** pose (`ReferenceMapStore`, or your own `findScene(pose)` provider);
+2. render the expected RGB + depth view there with a CPU Gaussian-splat renderer (pure TypeScript, no GPU; degree-0 spherical-harmonics colour; default 160 px wide);
+3. downsample the captured frame to the same size and compare: SSIM, LPIPS, depth MAE, composite.
+
+Maps load from SPZ (v4 ZSTD and legacy v2/v3 gzip) and standard 3DGS `.ply`. SPZ v4 needs Node.js with zlib ZSTD (22.15+ / 23.8+). Camera convention: OpenCV (+x right, +y down, +z forward), pose = camera-to-world. SPZ files default to RUB axes, so load them with `{ convert: 'rub-to-rdf' }`.
+
+**No map, no pass.** If no map covers the claimed pose, the proof is signed with `passed: false` and `verification: "no_reference_map"`, and `settle()` refuses it. In 1.4.4 and earlier the captured frame was compared with itself, so every proof passed.
+
+**LPIPS.** Real LPIPS (Zhang et al. 2018, AlexNet trunk) runs through `onnxruntime-node`, an optional peer dependency. GridStamp ships no weights: export them once with `python scripts/export-lpips-onnx.py --net alex` and set `GRIDSTAMP_LPIPS_ONNX=/path/lpips-alex.onnx` (or pass `verificationOptions.lpips.modelPath`). The ONNX path matches the PyTorch `lpips` 0.1.4 output to 6 decimal places in our test. Without a runtime or model, GridStamp falls back to a hand-written edge/texture/histogram approximation and records `lpipsMethod: "approx"`. That approximation is not LPIPS and separates wrong poses much less (0.07 for the true pose vs 0.12–0.15 for wrong ones in the test above, all under the 0.25 threshold; SSIM and depth do the rejecting). The LPIPS linear layers are BSD-2-Clause; the ImageNet backbone weights come from torchvision with dataset-derived terms. See [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
+
+**Not covered yet:** view-dependent colour (SH degree 1 and up), lens distortion, threshold calibration on real captures, and frames without depth (depth MAE then counts as 0). The verification mode and LPIPS method are not part of the HMAC payload; `passed` and the composite score are.
 
 ## Trust Tiers
 
@@ -124,7 +158,8 @@ gridstamp                    # Full SDK
 gridstamp/perception         # Camera + depth
 gridstamp/memory             # Spatial memory + place/grid cells
 gridstamp/navigation         # Pathfinding
-gridstamp/verification       # Spatial proofs + settlements
+gridstamp/verification       # Spatial proofs, reference-map verification, LPIPS, settlements
+gridstamp/render             # CPU splat renderer + SPZ / PLY loaders
 gridstamp/antispoofing       # Threat detection
 gridstamp/gamification       # Trust tiers + badges + leaderboard
 ```
@@ -168,6 +203,8 @@ const result = await runProofAgent({
 });
 // result.status → 'pass' | 'fail' | 'spoofing_detected'
 ```
+
+Pass `referenceMap` and `intrinsics` so `verify_spatial_proof` can render the expected view at `expectedPose`; without them every attestation is `fail` (`verification: "no_reference_map"`).
 
 The agent (`claude-sonnet-4-6`) runs four tools in sequence — `read_sensor` → `verify_spatial_proof` → `check_antispoofing` → `write_attestation` — and returns a typed `AttestationResult` with confidence score, spoofing signals, and chain length.
 
