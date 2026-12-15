@@ -2,6 +2,7 @@
  * gridstamp — Type definitions
  * Embodied spatial memory + payment verification for autonomous robots
  */
+import type { ProvenanceKey } from '../provenance/keys.js';
 
 // ============================================================
 // GEOMETRY & SPATIAL PRIMITIVES
@@ -66,6 +67,21 @@ export interface StereoConfig {
   readonly maxDepth: number; // meters
 }
 
+/**
+ * Ed25519 public-key signature attached to a GridStamp evidence object
+ * (frame, spatial proof, chain head, MCP stamp). Anyone holding only the
+ * signer's PUBLIC key can verify it; nobody without the private key can
+ * produce one. See src/provenance/.
+ */
+export interface ProvenanceSignature {
+  /** Signature algorithm. Only Ed25519 (RFC 8032) is produced. */
+  readonly alg: 'Ed25519';
+  /** Key id: first 16 bytes of SHA-256(raw 32-byte public key), hex. */
+  readonly kid: string;
+  /** 64-byte Ed25519 signature, hex. */
+  readonly sig: string;
+}
+
 /** Raw camera frame with metadata */
 export interface CameraFrame {
   readonly id: string;
@@ -75,8 +91,10 @@ export interface CameraFrame {
   readonly height: number;
   readonly depth?: Float32Array; // depth map in meters
   readonly pose?: Pose; // camera pose at capture time
-  readonly hmac?: string; // HMAC-SHA256 signature
+  readonly hmac?: string; // HMAC-SHA256 signature (shared-secret, internal integrity only)
   readonly sequenceNumber: number; // monotonic counter for replay detection
+  /** Ed25519 signature over the frame's canonical payload (pixel/depth digests, pose, time, sequence). Verifiable with the public key only. */
+  readonly signature?: ProvenanceSignature;
 }
 
 /** Depth map with confidence */
@@ -263,12 +281,36 @@ export interface Path {
 // SPATIAL VERIFICATION & PAYMENT
 // ============================================================
 
+/**
+ * Which perceptual metric filled `SpatialMetrics.lpips`.
+ * - 'onnx-*': real LPIPS (Zhang et al. 2018) run through onnxruntime-node
+ * - 'approx': hand-written edge/texture/histogram heuristic (NOT learned LPIPS)
+ * - 'none': not measured (e.g. no reference map)
+ */
+export type LpipsMethod =
+  | 'onnx-alexnet'
+  | 'onnx-squeezenet'
+  | 'onnx-vgg'
+  | 'onnx-unknown'
+  | 'approx'
+  | 'none';
+
+/**
+ * What the captured frame was compared against.
+ * - 'reference_map': an expected view rendered from a stored Gaussian-splat map at the claimed pose
+ * - 'no_reference_map': no map covers the claimed pose; nothing was compared and the proof FAILS
+ * - 'caller_supplied': the caller passed its own expected render to generateSpatialProof
+ */
+export type SpatialVerificationMode = 'reference_map' | 'no_reference_map' | 'caller_supplied';
+
 /** Spatial similarity metrics */
 export interface SpatialMetrics {
   readonly ssim: number;     // Structural Similarity [0,1]
-  readonly lpips: number;    // Learned Perceptual Image Patch Similarity [0,1] (lower = more similar)
-  readonly depthMAE: number; // Depth Mean Absolute Error (meters)
+  readonly lpips: number;    // Perceptual distance [0,1] (lower = more similar); see lpipsMethod
+  readonly depthMAE: number; // Depth Mean Absolute Error (meters); NaN = not measured
   readonly composite: number; // Weighted composite score [0,1]
+  /** Which metric produced `lpips`. Absent on proofs made by 1.4.4 and earlier (always the approximation). */
+  readonly lpipsMethod?: LpipsMethod;
 }
 
 /** Verification thresholds */
@@ -294,10 +336,22 @@ export interface SpatialProof {
   readonly memoryMerkleRoot: string; // ties to long-term memory
   readonly merkleProof: readonly string[];
   readonly timestamp: number;
-  readonly signature: string; // HMAC-SHA256 of proof payload
+  readonly signature: string; // HMAC-SHA256 of proof payload (legacy / shared-secret)
   readonly nonce: string; // replay prevention
   readonly hardwareAttestation?: string; // device identity
   readonly prevProofHash?: string; // SHA-256 hash of previous proof in chain
+  /**
+   * What the frame was verified against. Absent on proofs made by 1.4.4 and earlier.
+   * Not part of the HMAC payload (`passed` and `composite` are), but covered by
+   * the Ed25519 `provenance` signature.
+   */
+  readonly verification?: SpatialVerificationMode;
+  /** Id of the splat map the expected view was rendered from (verification === 'reference_map'). */
+  readonly referenceMapId?: string;
+  /** Human-readable explanation when the proof could not be verified. */
+  readonly verificationNote?: string;
+  /** Ed25519 signature over the full canonical proof payload (see src/provenance/spatial-proof.ts). Verifiable by third parties with the public key only. */
+  readonly provenance?: ProvenanceSignature;
 }
 
 /** Result of proof chain verification */
@@ -380,7 +434,44 @@ export interface GridStampConfig {
   readonly robotId: string;
   readonly cameras: readonly CameraConfig[];
   readonly hmacSecret: string; // MUST be provided, no defaults
+  /**
+   * Evidence signing. Default mode 'ed25519': frames and spatial proofs are
+   * signed with an Ed25519 key (third-party verifiable with the public key).
+   * If no key is given, one is loaded/created at
+   * `${persistDir ?? GRIDSTAMP_PERSIST_DIR ?? ~/.gridstamp}/provenance-ed25519.key`.
+   * Mode 'hmac' is the legacy behaviour (shared-secret HMAC only).
+   * HMAC signatures are produced in both modes.
+   */
+  readonly signing?: {
+    readonly mode?: 'ed25519' | 'hmac';
+    readonly key?: ProvenanceKey;
+    readonly persistDir?: string;
+  };
   readonly verificationThresholds?: Partial<VerificationThresholds>;
+  /**
+   * Stored Gaussian-splat map(s) that verifySpatial() renders the expected view
+   * from, at the claimed pose. Either one SplatScene or a provider such as
+   * `ReferenceMapStore`. Without a map covering the claimed pose, verifySpatial()
+   * returns a FAILING proof marked `verification: 'no_reference_map'`.
+   * Rendering uses `cameras[0].stereo.intrinsics`.
+   */
+  readonly referenceMap?: SplatScene | {
+    findScene(pose: Pose): SplatScene | undefined | Promise<SplatScene | undefined>;
+  };
+  /** Expected-view verification tuning. */
+  readonly verificationOptions?: {
+    /** Render/compare width in pixels (default 160; height keeps the frame aspect). */
+    readonly renderWidth?: number;
+    /**
+     * Real LPIPS via onnxruntime-node (optional peer dependency). `false` uses the
+     * labelled approximation. Model path falls back to GRIDSTAMP_LPIPS_ONNX.
+     */
+    readonly lpips?: false | {
+      readonly modelPath?: string;
+      readonly net?: 'alex' | 'squeeze' | 'vgg';
+      readonly useOnnx?: boolean;
+    };
+  };
   /** Optional payment rail for real settlement (Stripe, Paystack, Lightning).
    *  When provided, settle() moves real money after spatial proof verification.
    *  Without it, settle() records the settlement locally but doesn't move funds. */
@@ -439,6 +530,9 @@ export interface GridStampAgent {
 
   /** Get current spatial code (place + grid cell activations) */
   getSpatialCode(): SpatialCode;
+
+  /** Ed25519 public key that signs this agent's frames and proofs; undefined in legacy 'hmac' mode. */
+  getSigningPublicKey?(): { keyId: string; jwk: Record<string, string>; pem: string } | undefined;
 
   /** Get memory statistics */
   getMemoryStats(): {

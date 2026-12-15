@@ -42,8 +42,11 @@ export type {
   Waypoint,
   Path,
   SpatialMetrics,
+  LpipsMethod,
+  SpatialVerificationMode,
   VerificationThresholds,
   SpatialProof,
+  ProvenanceSignature,
   ProofChainVerification,
   SpatialSettlement,
   ThreatDetection,
@@ -72,6 +75,8 @@ export * from './antispoofing/index.js';
 export * from './gamification/index.js';
 export * as remoteidModule from './remoteid/index.js';
 export * from './evidence/index.js';
+export * from './provenance/index.js';
+export * from './render/index.js';
 
 // ============================================================
 // REMOTE ID / ASTM F3411 NAMESPACE
@@ -222,7 +227,6 @@ import type {
   Pose,
   Vec3,
   PathAlgorithm,
-  VerificationThresholds,
 } from './types/index.js';
 import type { CameraDriver } from './perception/index.js';
 import { FrameCapture } from './perception/index.js';
@@ -236,11 +240,18 @@ import {
 import { PlaceCellPopulation, GridCellSystem, computeSpatialCode } from './memory/index.js';
 import { OccupancyGrid, planPath } from './navigation/index.js';
 import {
-  generateSpatialProof,
   createSettlement,
+  verifyAgainstReferenceMap,
 } from './verification/index.js';
 import { FrameIntegrityChecker, CanarySystem } from './antispoofing/index.js';
 import { deriveKey } from './utils/crypto.js';
+import {
+  loadOrCreateProvenanceKey,
+  exportPublicKeyJwk,
+  exportPublicKeyPem,
+  type ProvenanceKey,
+} from './provenance/keys.js';
+import { signSpatialProof } from './provenance/spatial-proof.js';
 
 /**
  * Create a GridStamp agent
@@ -268,11 +279,21 @@ export function createAgent(
   const memoryKey = deriveKey(config.hmacSecret, 'memory-signing');
   const proofKey = config.hmacSecret; // proof uses master key
 
+  // Ed25519 evidence signing (default). Legacy 'hmac' mode signs with HMAC only.
+  const signingMode = config.signing?.mode ?? 'ed25519';
+  if (signingMode !== 'ed25519' && signingMode !== 'hmac') {
+    throw new Error(`Unknown signing mode: ${String(signingMode)}`);
+  }
+  const signingKey: ProvenanceKey | undefined = signingMode === 'ed25519'
+    ? (config.signing?.key ?? loadOrCreateProvenanceKey(config.signing?.persistDir))
+    : undefined;
+
   // Initialize subsystems
   const frameCapture = new FrameCapture(
     primaryDriver,
     config.cameras[0]!,
     frameKey,
+    signingKey,
   );
 
   const shortTerm = new ShortTermMemory(
@@ -288,7 +309,7 @@ export function createAgent(
   const placeCells = new PlaceCellPopulation();
   const gridCells = new GridCellSystem();
 
-  const integrityChecker = new FrameIntegrityChecker(frameKey);
+  const integrityChecker = new FrameIntegrityChecker(frameKey, 30, signingKey?.publicKey);
   const canaries = new CanarySystem(memoryKey);
 
   // Initialize elephant memory bridge (persistent behavioral history via MnemoPay)
@@ -401,27 +422,23 @@ export function createAgent(
       const pose = claimedPose ?? lastFrame.pose;
       if (!pose) throw new Error('No pose available. Provide claimedPose or ensure camera provides pose.');
 
-      // In production, this would render from long-term memory 3DGS
-      // For now, use the last frame as "expected" (self-verification)
-      const expectedRender = {
-        rgb: lastFrame.rgb,
-        depth: lastFrame.depth ?? new Float32Array(0),
-        width: lastFrame.width,
-        height: lastFrame.height,
-        pose,
-        renderTimeMs: 0,
-      };
-
-      const proof = await generateSpatialProof(
-        config.robotId,
-        pose,
-        lastFrame,
-        expectedRender,
-        'pending-merkle-root', // would come from long-term memory
-        [],
-        proofKey,
-        config.verificationThresholds as VerificationThresholds | undefined,
-      );
+      // Render the expected view from the stored splat map at the CLAIMED pose
+      // and compare it with the captured frame. No map for this area -> the
+      // proof fails with verification 'no_reference_map' (never self-verified).
+      const unsigned = await verifyAgainstReferenceMap({
+        robotId: config.robotId,
+        claimedPose: pose,
+        frame: lastFrame,
+        referenceMap: config.referenceMap,
+        intrinsics: config.cameras[0]?.stereo.intrinsics,
+        hmacSecret: proofKey,
+        thresholds: config.verificationThresholds,
+        renderWidth: config.verificationOptions?.renderWidth,
+        lpips: config.verificationOptions?.lpips,
+      });
+      // Sign the FINAL proof (after verification/referenceMapId/note are set),
+      // so the Ed25519 signature covers them. Failed proofs are signed too.
+      const proof = signingKey ? signSpatialProof(unsigned, signingKey) : unsigned;
 
       // Persist verification result to elephant memory
       if (elephant) {
@@ -464,6 +481,15 @@ export function createAgent(
       }
 
       return settlement;
+    },
+
+    getSigningPublicKey() {
+      if (!signingKey) return undefined;
+      return {
+        keyId: signingKey.keyId,
+        jwk: { ...exportPublicKeyJwk(signingKey.publicKey) },
+        pem: exportPublicKeyPem(signingKey.publicKey),
+      };
     },
 
     getSpatialCode(): SpatialCode {

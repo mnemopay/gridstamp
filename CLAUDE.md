@@ -28,7 +28,8 @@ npm run build         # Compile to dist/
 
 ## Security Model
 
-- Every frame is HMAC-SHA256 signed at capture (timestamp + sequence in payload)
+- Evidence (frames, spatial proofs, chain heads, MCP stamps) is Ed25519-signed by default (src/provenance/); third parties verify with the public key only
+- Every frame is also HMAC-SHA256 signed at capture (timestamp + sequence in payload); HMAC = internal integrity / legacy compat, not third-party evidence
 - Keys derived per subsystem: `deriveKey(masterSecret, 'frame-signing')` etc.
 - Fail closed on any integrity violation
 - Monotonic sequence numbers detect replay attacks
