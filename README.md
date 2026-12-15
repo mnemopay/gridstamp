@@ -6,7 +6,7 @@
 
 When a robot causes an incident — a delivery goes missing, an AMR damages inventory, an AV is involved in a collision — the question that decides who pays is always the same: *where was it, exactly, and can you prove it?*
 
-GridStamp is the evidence layer. Every operation produces a tamper-evident spatial receipt: HMAC-signed camera frames, Merkle-rooted memory, cryptographic proof-of-location. The receipts hold up under replay, adversarial patches, depth-injection, and GPS spoofing — tested at fleet scale.
+GridStamp is the evidence layer. Every operation produces a tamper-evident spatial receipt: camera frames and spatial proofs signed with the robot's Ed25519 key (anyone with the robot's public key can check them; nobody without the private key can forge them), Merkle-rooted memory, cryptographic proof-of-location. The receipts hold up under replay, adversarial patches, depth-injection, and GPS spoofing — tested at fleet scale.
 
 ### Proven at scale
 
@@ -19,7 +19,7 @@ In a 92-day simulation with 5,500 agents across 20 fleets and 8 cities, paramete
 - **p99 latency: 0.86ms** per spatial proof generation
 - Rigorous test suite with 100K production stress bench
 
-Receipts are designed to be **admissible-grade** evidence for insurance disputes, SLA audits, and regulatory investigations. Final admissibility is jurisdiction-dependent and should be confirmed with counsel for your underwriting market.
+Receipts are built to be checked by the other side of a dispute: an insurer, auditor or regulator can verify a signed receipt with only the robot's public key, offline. A valid signature shows the receipt came from the holder of that robot's key and has not been changed since; it does not by itself prove the robot's sensors told the truth. GridStamp receipts have not been tested in court; admissibility is decided by courts, varies by jurisdiction, and should be confirmed with counsel for your market.
 
 ### Who this is for
 
@@ -37,7 +37,7 @@ Six layers, each cryptographically isolated:
 
 | Layer | What it does |
 |-------|-------------|
-| **Perception** | HMAC-signed camera frames, stereo depth fusion, dual-camera support |
+| **Perception** | Ed25519-signed camera frames (plus HMAC for internal integrity), stereo depth fusion, dual-camera support |
 | **Memory** | 3-tier spatial memory (short/mid/long-term) with Merkle tree integrity |
 | **Navigation** | A* and RRT* pathfinding on 3D occupancy grids, place cells + grid cells |
 | **Verification** | SSIM + LPIPS + depth comparison for spatial proof-of-location |
@@ -87,11 +87,11 @@ Robots earn trust through verified operations, similar to a credit score:
 | Elite | 5,000 | 1.0x | $5,000 | Every 10th |
 | Autonomous | 10,000 | 0.8x | $25,000 | Spot checks |
 
-All tier changes are HMAC-signed. Spoofing attempts result in immediate two-tier demotion.
+All tier changes are HMAC-signed (internal scoring state, not third-party evidence). Spoofing attempts result in immediate two-tier demotion.
 
 ## Proof Chains
 
-Every spatial proof links to the previous via SHA-256 hash chain. A robot's entire operational history becomes a tamper-evident linked list — if any proof is modified, the chain breaks.
+Every spatial proof links to the previous via SHA-256 hash chain, and each proof's Ed25519 signature covers its link, so a robot's operational history becomes a tamper-evident linked list: removing, reordering or editing a signed proof fails `verifySignedProofChain`. (The unsigned `chain.verify()` checks links only; it does not detect an edit to fields outside the link hash, such as the claimed pose.)
 
 ```typescript
 import { ProofChain } from 'gridstamp';
@@ -105,12 +105,58 @@ const result = chain.verify();
 // → { valid: true, chainIntegrity: 1.0, length: 3 }
 ```
 
-This means a fleet operator or insurance underwriter can verify the complete history of a robot's spatial claims — not just individual proofs, but the unbroken chain between them.
+With the robot's public key, a fleet operator or insurance underwriter can verify the complete history of a robot's spatial claims, not just individual proofs but the unbroken chain between them:
+
+```typescript
+import { signProofChainHead, verifySignedProofChain } from 'gridstamp';
+
+const head = signProofChainHead(chain.getProofs(), robotKey);       // robot side
+const r = verifySignedProofChain(proofs, robotPublicKeyPem, head);   // insurer side
+// r.valid === false if any proof was edited, dropped, reordered, or the chain was truncated
+```
+
+## Third-party verification
+
+New receipts are signed with Ed25519 by default. `createAgent` loads (or creates on first use) the key at `${GRIDSTAMP_PERSIST_DIR}/provenance-ed25519.key` (default `~/.gridstamp`), or you can pass `signing: { key }`.
+
+```typescript
+import { exportPublicKeyPem, toSpatialProofReceipt, verifyReceipt } from 'gridstamp';
+
+// Robot / fleet side: publish the public key, hand over receipts
+const publicKeyPem = agent.getSigningPublicKey()!.pem;   // or exportPublicKeyPem(key), exportPublicKeyring(dir) for JWKS
+const receipt = toSpatialProofReceipt(proof);            // JSON, no pixels (SHA-256 digests instead)
+
+// Insurer side: needs only the receipt and the public key
+verifyReceipt(receipt, publicKeyPem);                    // { valid: true, type: 'spatial-proof', keyId }
+```
+
+Or from a shell: `npx gridstamp-verify receipt.json --key robot.pem` (exit code 0 = valid, 1 = invalid). Changing any coordinate, metric, pixel digest or chain link, or using a different key, makes verification fail. Verification checks who signed and that nothing changed; it does not check freshness or re-run the spatial comparison.
+
+Keys can be rotated with `rotateProvenanceKey()`: the old private key is deleted, the old public key is kept so earlier receipts still verify against the keyring. The MCP server signs stamps and chains the same way and exposes `export_public_key` and `export_receipt`.
+
+HMAC signatures are still produced and still verify, for compatibility with existing receipts, but an HMAC receipt can only be checked by someone holding the shared secret, who could also forge it. Use the Ed25519 receipts for anything a third party relies on.
+
+### C2PA Content Credentials (optional)
+
+Exported evidence frames (JPEG/PNG) can carry a signed C2PA manifest with the robot id, capture time, claimed pose and GridStamp proof hash, readable by any C2PA tool. This uses the official [`@contentauth/c2pa-node`](https://www.npmjs.com/package/@contentauth/c2pa-node) library, an optional peer dependency with a native binary (Node 22+): `npm install @contentauth/c2pa-node`. GridStamp works without it.
+
+```typescript
+import { exportFrameWithC2pa, readC2paManifest } from 'gridstamp';
+
+const { image } = await exportFrameWithC2pa(frame, {
+  robotId: 'DLV-001',
+  proofHash: hashProof(proof),
+  signing: { certificateChainPem, privateKeyPem, alg: 'ed25519' },
+});
+```
+
+C2PA signs with an X.509 certificate chain. `scripts/gen-c2pa-test-cert.sh` creates a test chain for development; readers report manifests signed with it as untrusted. Production use needs a signing certificate from a CA on the C2PA trust list. A C2PA manifest shows who signed the file and that it has not changed since; it does not prove the content is true. Without the C2PA library, `createImageEvidenceSidecar` produces a detached Ed25519-signed sidecar for the image instead (not C2PA, not readable by C2PA tools).
 
 ## Security Model
 
-- Every camera frame is HMAC-SHA256 signed at capture time
-- Cryptographic key derivation isolates subsystems (`deriveKey(master, 'frame-signing')`)
+- Every camera frame and spatial proof is Ed25519-signed (default) with the robot's key; anyone with the public key can verify, nobody without the private key can forge
+- Frames are also HMAC-SHA256 signed at capture time (shared secret: internal integrity checks and backward compatibility, not third-party evidence)
+- Cryptographic key derivation isolates HMAC subsystems (`deriveKey(master, 'frame-signing')`)
 - Monotonic sequence numbers prevent replay attacks
 - Canary landmarks detect memory poisoning
 - Constant-time HMAC comparison prevents timing attacks
@@ -133,7 +179,7 @@ gridstamp/gamification       # Trust tiers + badges + leaderboard
 
 - **Last-mile delivery** — Robot proves it reached the doorstep before payment settles
 - **Warehouse operations** — AMRs earn trust tiers based on verified pick accuracy
-- **Drone inspection** — Tamper-proof spatial evidence of site surveys
+- **Drone inspection** — Tamper-evident spatial evidence of site surveys
 - **Autonomous trucking** — Spatial proof-of-delivery for freight settlements
 - **Roofing/HVAC/Plumbing** — AI agents verify on-site work completion
 
@@ -171,7 +217,7 @@ const result = await runProofAgent({
 
 The agent (`claude-sonnet-4-6`) runs four tools in sequence — `read_sensor` → `verify_spatial_proof` → `check_antispoofing` → `write_attestation` — and returns a typed `AttestationResult` with confidence score, spoofing signals, and chain length.
 
-**Audit log:** every `write_attestation` call appends an NDJSON record to `./proof-audit.ndjson` (path configurable). This is the file your claims team reads — immutable, timestamped, one record per robot attestation.
+**Audit log:** every `write_attestation` call appends an NDJSON record to `./proof-audit.ndjson` (path configurable): timestamped, one record per robot attestation. It is an ordinary append-only file, not tamper-proof on its own; the Ed25519-signed proofs (see Third-party verification) are what a claims team should rely on.
 
 See the full runnable example: [`examples/agent-proof-of-presence.ts`](examples/agent-proof-of-presence.ts)
 

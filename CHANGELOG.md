@@ -1,5 +1,65 @@
 # Changelog
 
+## [Unreleased]
+
+### Added: Ed25519 public-key signatures (third-party verifiable receipts)
+Until now spatial proofs, camera frames, proof chains and MCP stamps were signed only with
+HMAC-SHA256, a shared secret. Anyone able to verify such a receipt could also forge one, so it
+was not independent evidence. New receipts are now also signed with Ed25519 (Node built-in
+crypto, no new crypto dependency). A third party (e.g. an insurer) verifies them with only the
+robot's PUBLIC key and cannot produce a valid one.
+
+- New module `gridstamp/provenance`: key generation, persistence
+  (`${GRIDSTAMP_PERSIST_DIR}/provenance-ed25519.key`, PKCS8 DER, mode 0600; same pattern as the
+  Remote ID key), rotation (`rotateProvenanceKey`: old public key kept under
+  `provenance-ed25519.retired/`, old private key deleted), keyring/JWKS export,
+  `exportPublicKeyJwk` / `exportPublicKeyPem` (public half only, even if handed a private key).
+- Each signed object carries `{ alg: "Ed25519", kid, sig }`; `kid` = first 16 bytes of
+  SHA-256(raw public key), as for Remote ID. Signed bytes are `gridstamp:<type>:v1\n` + canonical
+  JSON (sorted keys; matches RFC 8785 for these value types). The type prefix stops a signature
+  being reused for a different kind of receipt.
+- Spatial proofs: `signSpatialProof` / `verifySpatialProofSignature` / `toSpatialProofReceipt`.
+  The Ed25519 signature covers the claimed pose, all metrics, pass flag, Merkle data, chain link,
+  frame (pixel/depth SHA-256, pose, time, sequence, frame signature) and expected render. The
+  legacy HMAC signature never covered the claimed pose or most metrics.
+- Camera frames: `FrameCapture` / `DualCameraSystem` take an optional signing key and sign every
+  frame (`frame.signature`); `verifyFrameSignature`, `toFrameReceipt`. `FrameIntegrityChecker`
+  takes an optional public key and treats a missing or invalid Ed25519 frame signature as critical.
+- Proof chains: `signProofChainHead` (robotId, length, genesis/tip hash, Merkle root over all proof
+  hashes) and `verifySignedProofChain` (links + every proof's signature + head). `hashProof` is
+  unchanged, so existing chains still link.
+- Portable receipts (`gridstamp-receipt/v1`) and `verifyReceipt(receipt, publicKeyOrKeyring)`, plus
+  a standalone CLI: `gridstamp-verify receipt.json --key robot.pem` (PEM, JWK, JWKS or raw hex;
+  exit 0 valid / 1 invalid / 2 usage). Verification does not check freshness.
+- MCP server: stamps and `proof_chain` chains are Ed25519-signed by default (`alg`, `keyId`,
+  `signature`); chains now commit to every stamp's content and signature through a Merkle root and
+  carry audit paths. New tools `export_public_key` and `export_receipt`. Stamps now also sign
+  `label`. `GRIDSTAMP_SIGNING=hmac` restores legacy behaviour. The `proof_chain` /
+  `verify_proof_chain` descriptions no longer claim an IETF COSE inclusion proof, which the code
+  did not produce.
+- `createAgent` and `runProofAgent` sign frames and proofs with Ed25519 by default (key loaded or
+  created in the persist dir, or pass `signing: { key }`). `signing: { mode: 'hmac' }` (agent) /
+  `signing: 'hmac'` (proof agent) keeps HMAC-only behaviour. New `agent.getSigningPublicKey()`.
+
+### Added: C2PA Content Credentials for exported frames (optional)
+- `exportFrameWithC2pa`, `attachC2paManifest`, `readC2paManifest`, `encodeFrameImage`: embed a
+  signed C2PA manifest in a JPEG/PNG frame with a `c2pa.actions` "created / digitalCapture" entry
+  and a `com.gridstamp.evidence` assertion (robot id, capture time, claimed pose, proof hash,
+  frame id, sequence, RGB SHA-256, GridStamp key id). Uses the official
+  `@contentauth/c2pa-node` (MIT; native binary, Node >= 22) as an OPTIONAL peer dependency loaded
+  lazily: install it to use C2PA; nothing else needs it. C2PA requires an X.509 certificate chain:
+  `scripts/gen-c2pa-test-cert.sh` makes a test chain for development (readers report it as
+  `signingCredential.untrusted`); production needs a certificate from a CA on the C2PA trust list.
+- `createImageEvidenceSidecar` / `verifyImageEvidence`: a detached Ed25519-signed sidecar binding
+  the exact image bytes. This is NOT C2PA; it needs no native code or certificate.
+
+### Unchanged / compatibility
+- HMAC signatures are still produced and still verify (`verifySpatialProofIntegrity`,
+  `verifyFrame`, legacy MCP stamps/chains), so existing receipts keep working.
+- Gamification (trust tiers, badges, streaks, leaderboard) stays HMAC: those records are internal
+  scoring state, not evidence handed to third parties.
+- Long-term memory signatures and canaries stay HMAC (internal integrity).
+
 ## [1.4.4] - 2026-11-18
 
 ### Fixed

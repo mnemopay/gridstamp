@@ -7,7 +7,8 @@
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "bin": {
-    "gridstamp-mcp": "dist/mcp/server.js"
+    "gridstamp-mcp": "dist/mcp/server.js",
+    "gridstamp-verify": "dist/provenance/verify-cli.js"
   },
   "files": [
     "dist",
@@ -44,6 +45,10 @@
     "./gamification": {
       "import": "./dist/gamification/index.js",
       "types": "./dist/gamification/index.d.ts"
+    },
+    "./provenance": {
+      "import": "./dist/provenance/index.js",
+      "types": "./dist/provenance/index.d.ts"
     }
   },
   "scripts": {
@@ -87,12 +92,21 @@
     "node": ">=20.9.0"
   },
   "devDependencies": {
+    "@contentauth/c2pa-node": "^0.12.3",
     "@types/node": "^22.0.0",
     "@vitest/coverage-v8": "^4.1.8",
     "eslint": "^9.0.0",
     "tsx": "^4.0.0",
     "typescript": "^5.6.0",
     "vitest": "^4.1.8"
+  },
+  "peerDependencies": {
+    "@contentauth/c2pa-node": ">=0.12.3"
+  },
+  "peerDependenciesMeta": {
+    "@contentauth/c2pa-node": {
+      "optional": true
+    }
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.54.0",

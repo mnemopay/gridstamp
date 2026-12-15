@@ -2,6 +2,7 @@
  * gridstamp — Type definitions
  * Embodied spatial memory + payment verification for autonomous robots
  */
+import type { ProvenanceKey } from '../provenance/keys.js';
 
 // ============================================================
 // GEOMETRY & SPATIAL PRIMITIVES
@@ -66,6 +67,21 @@ export interface StereoConfig {
   readonly maxDepth: number; // meters
 }
 
+/**
+ * Ed25519 public-key signature attached to a GridStamp evidence object
+ * (frame, spatial proof, chain head, MCP stamp). Anyone holding only the
+ * signer's PUBLIC key can verify it; nobody without the private key can
+ * produce one. See src/provenance/.
+ */
+export interface ProvenanceSignature {
+  /** Signature algorithm. Only Ed25519 (RFC 8032) is produced. */
+  readonly alg: 'Ed25519';
+  /** Key id: first 16 bytes of SHA-256(raw 32-byte public key), hex. */
+  readonly kid: string;
+  /** 64-byte Ed25519 signature, hex. */
+  readonly sig: string;
+}
+
 /** Raw camera frame with metadata */
 export interface CameraFrame {
   readonly id: string;
@@ -75,8 +91,10 @@ export interface CameraFrame {
   readonly height: number;
   readonly depth?: Float32Array; // depth map in meters
   readonly pose?: Pose; // camera pose at capture time
-  readonly hmac?: string; // HMAC-SHA256 signature
+  readonly hmac?: string; // HMAC-SHA256 signature (shared-secret, internal integrity only)
   readonly sequenceNumber: number; // monotonic counter for replay detection
+  /** Ed25519 signature over the frame's canonical payload (pixel/depth digests, pose, time, sequence). Verifiable with the public key only. */
+  readonly signature?: ProvenanceSignature;
 }
 
 /** Depth map with confidence */
@@ -294,10 +312,12 @@ export interface SpatialProof {
   readonly memoryMerkleRoot: string; // ties to long-term memory
   readonly merkleProof: readonly string[];
   readonly timestamp: number;
-  readonly signature: string; // HMAC-SHA256 of proof payload
+  readonly signature: string; // HMAC-SHA256 of proof payload (legacy / shared-secret)
   readonly nonce: string; // replay prevention
   readonly hardwareAttestation?: string; // device identity
   readonly prevProofHash?: string; // SHA-256 hash of previous proof in chain
+  /** Ed25519 signature over the full canonical proof payload (see src/provenance/spatial-proof.ts). Verifiable by third parties with the public key only. */
+  readonly provenance?: ProvenanceSignature;
 }
 
 /** Result of proof chain verification */
@@ -380,6 +400,19 @@ export interface GridStampConfig {
   readonly robotId: string;
   readonly cameras: readonly CameraConfig[];
   readonly hmacSecret: string; // MUST be provided, no defaults
+  /**
+   * Evidence signing. Default mode 'ed25519': frames and spatial proofs are
+   * signed with an Ed25519 key (third-party verifiable with the public key).
+   * If no key is given, one is loaded/created at
+   * `${persistDir ?? GRIDSTAMP_PERSIST_DIR ?? ~/.gridstamp}/provenance-ed25519.key`.
+   * Mode 'hmac' is the legacy behaviour (shared-secret HMAC only).
+   * HMAC signatures are produced in both modes.
+   */
+  readonly signing?: {
+    readonly mode?: 'ed25519' | 'hmac';
+    readonly key?: ProvenanceKey;
+    readonly persistDir?: string;
+  };
   readonly verificationThresholds?: Partial<VerificationThresholds>;
   /** Optional payment rail for real settlement (Stripe, Paystack, Lightning).
    *  When provided, settle() moves real money after spatial proof verification.
@@ -439,6 +472,9 @@ export interface GridStampAgent {
 
   /** Get current spatial code (place + grid cell activations) */
   getSpatialCode(): SpatialCode;
+
+  /** Ed25519 public key that signs this agent's frames and proofs; undefined in legacy 'hmac' mode. */
+  getSigningPublicKey?(): { keyId: string; jwk: Record<string, string>; pem: string } | undefined;
 
   /** Get memory statistics */
   getMemoryStats(): {
