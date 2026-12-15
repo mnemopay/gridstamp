@@ -2,7 +2,7 @@
   "name": "gridstamp",
   "mcpName": "com.mnemopay/gridstamp",
   "version": "1.4.4",
-  "description": "Cryptographic dispute evidence for autonomous fleets. Tamper-evident spatial receipts for AV insurance, logistics proof-of-delivery, and AR anti-cheat. 91% spoof detection in stress tests at fleet scale.",
+  "description": "Cryptographic dispute evidence for autonomous fleets. Tamper-evident spatial receipts for AV insurance, logistics proof-of-delivery, and AR anti-cheat. Proof-of-location checks camera frames against views rendered from a stored Gaussian-splat map.",
   "type": "module",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
@@ -49,6 +49,10 @@
     "./provenance": {
       "import": "./dist/provenance/index.js",
       "types": "./dist/provenance/index.d.ts"
+    },
+    "./render": {
+      "import": "./dist/render/index.js",
+      "types": "./dist/render/index.d.ts"
     }
   },
   "scripts": {
@@ -100,14 +104,6 @@
     "typescript": "^5.6.0",
     "vitest": "^4.1.8"
   },
-  "peerDependencies": {
-    "@contentauth/c2pa-node": ">=0.12.3"
-  },
-  "peerDependenciesMeta": {
-    "@contentauth/c2pa-node": {
-      "optional": true
-    }
-  },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.54.0",
     "@mnemopay/sdk": "^1.17.0",
@@ -117,6 +113,18 @@
     "merkletreejs": "^0.4.0",
     "sharp": "^0.35.5",
     "ssim.js": "^3.5.0"
+  },
+  "peerDependencies": {
+    "@contentauth/c2pa-node": ">=0.12.3",
+    "onnxruntime-node": ">=1.17.0"
+  },
+  "peerDependenciesMeta": {
+    "@contentauth/c2pa-node": {
+      "optional": true
+    },
+    "onnxruntime-node": {
+      "optional": true
+    }
   },
   "overrides": {
     "esbuild": ">=0.28.1"

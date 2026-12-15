@@ -23,6 +23,7 @@ import type {
   SettlementStatus,
   Pose,
   VerificationThresholds,
+  LpipsMethod,
 } from '../types/index.js';
 import { hmacSign, hmacVerify, generateNonce, deriveKey } from '../utils/crypto.js';
 import { meanAbsoluteError } from '../utils/math.js';
@@ -238,6 +239,9 @@ function histogram(img: Uint8Array): Float32Array {
  *   thresholds while maintaining a safety floor.
  * @param opsPerSec - Optional throughput rate. When > 1000, composite weights
  *   shift from LPIPS (expensive, less reliable under load) toward SSIM + depth.
+ * @param lpipsOverride - Optional precomputed perceptual distance (e.g. real
+ *   LPIPS from `computeLpips`). When omitted, `approximateLPIPS` runs and the
+ *   result is labelled `lpipsMethod: 'approx'`.
  */
 export function computeSpatialMetrics(
   expected: RenderedView,
@@ -245,6 +249,7 @@ export function computeSpatialMetrics(
   thresholds: VerificationThresholds,
   confidence?: number,
   opsPerSec?: number,
+  lpipsOverride?: { readonly value: number; readonly method: LpipsMethod },
 ): SpatialMetrics {
   // Validate dimensions match
   if (expected.width !== actual.width || expected.height !== actual.height) {
@@ -261,8 +266,12 @@ export function computeSpatialMetrics(
   // SSIM: structural similarity [0,1]
   const ssim = computeSSIM(grayExpected, grayActual, expected.width, expected.height);
 
-  // LPIPS approximation: perceptual dissimilarity [0,1]
-  const lpips = approximateLPIPS(grayExpected, grayActual, expected.width, expected.height);
+  // Perceptual dissimilarity [0,1]: real LPIPS when the caller supplies it,
+  // otherwise the labelled approximation.
+  const lpips = lpipsOverride
+    ? lpipsOverride.value
+    : approximateLPIPS(grayExpected, grayActual, expected.width, expected.height);
+  const lpipsMethod: LpipsMethod = lpipsOverride ? lpipsOverride.method : 'approx';
 
   // Depth MAE (meters) — only if both have depth
   let depthMAE = 0;
@@ -298,7 +307,7 @@ export function computeSpatialMetrics(
 
   const composite = wSSIM * ssimNorm + wLPIPS * lpipsNorm + wDepth * depthNorm;
 
-  return { ssim, lpips, depthMAE, composite };
+  return { ssim, lpips, depthMAE, composite, lpipsMethod };
 }
 
 // ============================================================
@@ -322,13 +331,25 @@ export function nextProofTimestamp(now: number = Date.now()): number {
   return lastProofTimestamp;
 }
 
-const DEFAULT_THRESHOLDS: VerificationThresholds = {
+export const DEFAULT_VERIFICATION_THRESHOLDS: VerificationThresholds = {
   minSSIM: 0.75,
   maxLPIPS: 0.25,
   maxDepthMAE: 0.5, // meters
   minComposite: 0.75,
   adaptiveScaling: true,
 };
+const DEFAULT_THRESHOLDS = DEFAULT_VERIFICATION_THRESHOLDS;
+
+/** Extra inputs for generateSpatialProof (all optional, backward compatible). */
+export interface SpatialProofOptions {
+  /** Precomputed perceptual distance, e.g. real LPIPS from `computeLpips`. */
+  readonly lpips?: { readonly value: number; readonly method: LpipsMethod };
+  /**
+   * Skip image comparison: use these metrics and force `passed = false`.
+   * Used for proofs that could not be verified (no reference map).
+   */
+  readonly unverifiedMetrics?: SpatialMetrics;
+}
 
 /**
  * Generate a spatial proof — cryptographic proof that robot is at claimed location
@@ -336,6 +357,12 @@ const DEFAULT_THRESHOLDS: VerificationThresholds = {
  * @param prevProofHash - SHA-256 hash of the previous proof in the chain (undefined for genesis)
  * @param confidence - Optional place cell confidence [0,1] for adaptive thresholds
  * @param opsPerSec - Optional throughput rate for rate-dependent composite weights
+ * @param options - Optional real-LPIPS value / unverified-proof metrics (see SpatialProofOptions)
+ *
+ * The proof is only as meaningful as `expectedRender`: it must be rendered
+ * independently of `actualFrame` (e.g. `renderSplatScene` from a stored map —
+ * see `verifyAgainstReferenceMap`). Proofs from this function are labelled
+ * `verification: 'caller_supplied'`.
  */
 export function generateSpatialProof(
   robotId: string,
@@ -350,6 +377,7 @@ export function generateSpatialProof(
   prevProofHash?: string,
   confidence?: number,
   opsPerSec?: number,
+  options?: SpatialProofOptions,
 ): SpatialProof {
   // Validate inputs
   if (!robotId) throw new Error('robotId is required');
@@ -357,7 +385,8 @@ export function generateSpatialProof(
   if (!actualFrame.hmac) throw new Error('Actual frame must be HMAC-signed');
 
   // Compute spatial metrics with optional adaptive parameters
-  const metrics = computeSpatialMetrics(expectedRender, actualFrame, thresholds, confidence, opsPerSec);
+  const metrics = options?.unverifiedMetrics
+    ?? computeSpatialMetrics(expectedRender, actualFrame, thresholds, confidence, opsPerSec, options?.lpips);
 
   // Adaptive thresholds for pass/fail determination
   let effectiveMinSSIM = thresholds.minSSIM;
@@ -368,8 +397,9 @@ export function generateSpatialProof(
     effectiveMinComposite = thresholds.minComposite * confidenceFactor;
   }
 
-  // Determine if proof passes
+  // Determine if proof passes (an unverified proof never passes)
   const passed =
+    !options?.unverifiedMetrics &&
     metrics.ssim >= effectiveMinSSIM &&
     metrics.lpips <= thresholds.maxLPIPS &&
     metrics.depthMAE <= thresholds.maxDepthMAE &&
@@ -414,6 +444,7 @@ export function generateSpatialProof(
     nonce,
     hardwareAttestation,
     prevProofHash,
+    verification: 'caller_supplied',
   };
 }
 
