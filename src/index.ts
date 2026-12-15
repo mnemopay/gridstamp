@@ -44,6 +44,7 @@ export type {
   SpatialMetrics,
   VerificationThresholds,
   SpatialProof,
+  ProvenanceSignature,
   ProofChainVerification,
   SpatialSettlement,
   ThreatDetection,
@@ -72,6 +73,7 @@ export * from './antispoofing/index.js';
 export * from './gamification/index.js';
 export * as remoteidModule from './remoteid/index.js';
 export * from './evidence/index.js';
+export * from './provenance/index.js';
 
 // ============================================================
 // REMOTE ID / ASTM F3411 NAMESPACE
@@ -241,6 +243,13 @@ import {
 } from './verification/index.js';
 import { FrameIntegrityChecker, CanarySystem } from './antispoofing/index.js';
 import { deriveKey } from './utils/crypto.js';
+import {
+  loadOrCreateProvenanceKey,
+  exportPublicKeyJwk,
+  exportPublicKeyPem,
+  type ProvenanceKey,
+} from './provenance/keys.js';
+import { signSpatialProof } from './provenance/spatial-proof.js';
 
 /**
  * Create a GridStamp agent
@@ -268,11 +277,21 @@ export function createAgent(
   const memoryKey = deriveKey(config.hmacSecret, 'memory-signing');
   const proofKey = config.hmacSecret; // proof uses master key
 
+  // Ed25519 evidence signing (default). Legacy 'hmac' mode signs with HMAC only.
+  const signingMode = config.signing?.mode ?? 'ed25519';
+  if (signingMode !== 'ed25519' && signingMode !== 'hmac') {
+    throw new Error(`Unknown signing mode: ${String(signingMode)}`);
+  }
+  const signingKey: ProvenanceKey | undefined = signingMode === 'ed25519'
+    ? (config.signing?.key ?? loadOrCreateProvenanceKey(config.signing?.persistDir))
+    : undefined;
+
   // Initialize subsystems
   const frameCapture = new FrameCapture(
     primaryDriver,
     config.cameras[0]!,
     frameKey,
+    signingKey,
   );
 
   const shortTerm = new ShortTermMemory(
@@ -288,7 +307,7 @@ export function createAgent(
   const placeCells = new PlaceCellPopulation();
   const gridCells = new GridCellSystem();
 
-  const integrityChecker = new FrameIntegrityChecker(frameKey);
+  const integrityChecker = new FrameIntegrityChecker(frameKey, 30, signingKey?.publicKey);
   const canaries = new CanarySystem(memoryKey);
 
   // Initialize elephant memory bridge (persistent behavioral history via MnemoPay)
@@ -412,7 +431,7 @@ export function createAgent(
         renderTimeMs: 0,
       };
 
-      const proof = await generateSpatialProof(
+      const unsigned = await generateSpatialProof(
         config.robotId,
         pose,
         lastFrame,
@@ -422,6 +441,7 @@ export function createAgent(
         proofKey,
         config.verificationThresholds as VerificationThresholds | undefined,
       );
+      const proof = signingKey ? signSpatialProof(unsigned, signingKey) : unsigned;
 
       // Persist verification result to elephant memory
       if (elephant) {
@@ -464,6 +484,15 @@ export function createAgent(
       }
 
       return settlement;
+    },
+
+    getSigningPublicKey() {
+      if (!signingKey) return undefined;
+      return {
+        keyId: signingKey.keyId,
+        jwk: { ...exportPublicKeyJwk(signingKey.publicKey) },
+        pem: exportPublicKeyPem(signingKey.publicKey),
+      };
     },
 
     getSpatialCode(): SpatialCode {

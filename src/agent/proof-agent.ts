@@ -34,6 +34,8 @@ import {
 } from '../antispoofing/detector.js';
 import type { ThreatDetection } from '../types/index.js';
 import { generateNonce } from '../utils/crypto.js';
+import { loadOrCreateProvenanceKey, type ProvenanceKey } from '../provenance/keys.js';
+import { signSpatialProof } from '../provenance/spatial-proof.js';
 
 // ============================================================
 // PUBLIC TYPES
@@ -47,6 +49,15 @@ export interface ProofAgentOptions {
   robotId: string;
   /** HMAC signing secret (min 32 chars). */
   hmacSecret: string;
+  /**
+   * Ed25519 key that signs each spatial proof (third-party verifiable).
+   * Defaults to the persisted key in `persistDir` (created on first use).
+   * Set `signing: 'hmac'` for legacy HMAC-only proofs.
+   */
+  signingKey?: ProvenanceKey;
+  signing?: 'ed25519' | 'hmac';
+  /** Directory for the persisted Ed25519 key (default GRIDSTAMP_PERSIST_DIR, else ~/.gridstamp). */
+  persistDir?: string;
   /**
    * Caller-provided sensor reader. The agent calls this whenever it invokes
    * the read_sensor tool. In production, wire this to your camera driver.
@@ -237,6 +248,10 @@ export async function runProofAgent(options: ProofAgentOptions): Promise<Attesta
     timestamp: Date.now(),
   };
 
+  const signingKey: ProvenanceKey | undefined = options.signing === 'hmac'
+    ? undefined
+    : (options.signingKey ?? loadOrCreateProvenanceKey(options.persistDir));
+
   const client = new Anthropic({ apiKey: apiKey ?? process.env['ANTHROPIC_API_KEY'] });
 
   // In-memory state shared across tool calls within one agent run
@@ -288,7 +303,7 @@ export async function runProofAgent(options: ProofAgentOptions): Promise<Attesta
 
     const prevHash = chain.tipHash;
 
-    const proof = generateSpatialProof(
+    const unsigned = generateSpatialProof(
       robotId,
       expectedPose,
       frame,
@@ -300,6 +315,7 @@ export async function runProofAgent(options: ProofAgentOptions): Promise<Attesta
       undefined,
       prevHash,
     );
+    const proof = signingKey ? signSpatialProof(unsigned, signingKey) : unsigned;
 
     proofStore.set(proof.id, proof);
 
@@ -311,6 +327,7 @@ export async function runProofAgent(options: ProofAgentOptions): Promise<Attesta
       lpips: proof.metrics.lpips,
       depth_mae: proof.metrics.depthMAE,
       location: args.expected_location,
+      signed: proof.provenance ? { alg: proof.provenance.alg, key_id: proof.provenance.kid } : { alg: 'HMAC-SHA256' },
     });
   }
 
