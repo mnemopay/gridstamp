@@ -11,8 +11,12 @@
  *
  * Environment:
  *   GRIDSTAMP_ROBOT_ID     — Robot identifier (default: "mcp-robot")
- *   GRIDSTAMP_HMAC_SECRET  — HMAC signing secret (auto-generated if not set)
- *   GRIDSTAMP_PERSIST_DIR  — Persistence directory (default: ~/.gridstamp)
+ *   GRIDSTAMP_SIGNING      — "ed25519" (default) or "hmac" (legacy). Ed25519 stamps
+ *                            verify with the public key alone (tool: export_public_key).
+ *   GRIDSTAMP_HMAC_SECRET  — HMAC secret, used for legacy stamps (auto-generated per
+ *                            process if not set, so set it to keep old HMAC stamps verifiable)
+ *   GRIDSTAMP_PERSIST_DIR  — Persistence directory (default: ~/.gridstamp); the Ed25519
+ *                            key lives at provenance-ed25519.key in this directory
  *   PORT                   — HTTP port (default: 3201)
  */
 
@@ -27,6 +31,23 @@ import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
 import { AsyncLocalStorage } from "node:async_hooks";
+import {
+  signStamp,
+  verifyStamp,
+  signStampChain,
+  verifyStampChain,
+  stampReceipt,
+  stampChainReceipt,
+  type Stamp,
+  type StampChain,
+} from "./stamps.js";
+import {
+  loadOrCreateProvenanceKey,
+  loadProvenanceKeyring,
+  exportPublicKeyJwk,
+  exportPublicKeyPem,
+  publicKeyFingerprint,
+} from "../provenance/keys.js";
 
 // Propagates the verified portal API key from the Express auth layer down into
 // the MCP request handler so we can log per-tool usage without threading extra
@@ -42,6 +63,17 @@ if (!fs.existsSync(PERSIST_DIR)) fs.mkdirSync(PERSIST_DIR, { recursive: true });
 
 const ROBOT_ID = process.env.GRIDSTAMP_ROBOT_ID || "mcp-robot";
 const HMAC_SECRET = process.env.GRIDSTAMP_HMAC_SECRET || crypto.randomBytes(32).toString("hex");
+
+// Ed25519 is the default: receipts a third party can verify with the public key
+// alone. GRIDSTAMP_SIGNING=hmac keeps the legacy shared-secret behaviour.
+const SIGNING_MODE = (process.env.GRIDSTAMP_SIGNING || "ed25519").toLowerCase() === "hmac" ? "hmac" : "ed25519";
+const SIGNING_KEY = SIGNING_MODE === "ed25519" ? loadOrCreateProvenanceKey(PERSIST_DIR) : undefined;
+const SIGNER = { key: SIGNING_KEY, hmacSecret: HMAC_SECRET };
+// Verify with current + rotated-out public keys, plus the HMAC secret for legacy records.
+const VERIFIER = {
+  publicKey: loadProvenanceKeyring(PERSIST_DIR).map(k => k.publicKey),
+  hmacSecret: HMAC_SECRET,
+};
 
 // Simple file-based store
 function dbPath(name: string) { return path.join(PERSIST_DIR, `${ROBOT_ID}-${name}.json`); }
@@ -62,7 +94,7 @@ let verifications = loadDb("verifications");
 const TOOLS = [
   {
     name: "stamp_location",
-    description: "Create a tamper-evident spatial stamp at a GPS coordinate. Returns a cryptographically signed proof-of-presence receipt.",
+    description: "Create a spatial stamp at a GPS coordinate. Returns a proof-of-presence record signed with the server's Ed25519 key (verifiable by anyone with the public key from export_public_key). The stamp records the coordinate it was given; it does not independently prove the robot was there.",
     inputSchema: {
       type: "object" as const,
       properties: {
@@ -76,7 +108,7 @@ const TOOLS = [
   },
   {
     name: "verify_stamp",
-    description: "Verify a spatial stamp's integrity. Checks HMAC signature and timestamp to detect tampering.",
+    description: "Verify a spatial stamp's signature (Ed25519 for new stamps, HMAC-SHA256 for legacy stamps) to detect tampering.",
     inputSchema: {
       type: "object" as const,
       properties: {
@@ -115,7 +147,7 @@ const TOOLS = [
   },
   {
     name: "proof_chain",
-    description: "Build an IETF COSE Merkle inclusion proof (draft-ietf-cose-merkle-tree-proofs-18) over an ordered sequence of spatial stamps. Each stamp's leaf hash is combined into a tree head (tree_size + root_hash + timestamp); the returned chain carries the audit path segments needed to re-derive the root. Use for delivery audit trails and regulator-facing evidence.",
+    description: "Build a signed chain over an ordered sequence of spatial stamps. Each stamp's signed content and signature become a SHA-256 Merkle leaf (same tree construction as the Remote ID batches, tracking draft-ietf-cose-merkle-tree-proofs); the chain (stamp ids, leaf hashes, root, segments) is signed with the server's Ed25519 key and carries each stamp's audit path. Use for delivery audit trails.",
     inputSchema: {
       type: "object" as const,
       properties: {
@@ -126,7 +158,7 @@ const TOOLS = [
   },
   {
     name: "verify_proof_chain",
-    description: "Verify an IETF COSE Merkle inclusion proof produced by proof_chain. Recomputes each leaf hash, walks the audit path up to the expected root_hash, and checks the tree head signature. Reports per-leaf validity plus the overall tree-head status.",
+    description: "Verify a chain produced by proof_chain: checks the chain signature, recomputes every stamp's leaf hash and the Merkle root, and verifies each stamp's own signature. Reports per-stamp validity plus overall chain status.",
     inputSchema: {
       type: "object" as const,
       properties: {
@@ -189,6 +221,25 @@ const TOOLS = [
     },
   },
   {
+    name: "export_public_key",
+    description: "Export this server's Ed25519 public key(s) as JWK and PEM, with key ids and SHA-256 fingerprint. Give these to an insurer or auditor so they can verify receipts offline. Never returns private key material.",
+    inputSchema: {
+      type: "object" as const,
+      properties: {},
+    },
+  },
+  {
+    name: "export_receipt",
+    description: "Export a stamp or chain as a self-contained signed receipt (gridstamp-receipt/v1). A third party verifies it with only the public key, e.g. `gridstamp-verify receipt.json --key key.pem` or verifyReceipt() from gridstamp/provenance.",
+    inputSchema: {
+      type: "object" as const,
+      properties: {
+        stampId: { type: "string", description: "Stamp ID to export" },
+        chainId: { type: "string", description: "Chain ID to export (instead of stampId)" },
+      },
+    },
+  },
+  {
     name: "distance_between",
     description: "Calculate distance in km between two GPS coordinates using the Haversine formula.",
     inputSchema: {
@@ -205,17 +256,6 @@ const TOOLS = [
 ];
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
-
-function hmacSign(data: string): string {
-  return crypto.createHmac("sha256", HMAC_SECRET).update(data).digest("hex");
-}
-
-function hmacVerify(data: string, signature: string): boolean {
-  const expected = Buffer.from(hmacSign(data), "hex");
-  const actual = Buffer.from(signature, "hex");
-  if (expected.length !== actual.length) return false;
-  return crypto.timingSafeEqual(expected, actual);
-}
 
 function haversineKm(lat1: number, lng1: number, lat2: number, lng2: number): number {
   const R = 6371;
@@ -244,7 +284,7 @@ function handleTool(name: string, args: any): any {
   switch (name) {
     case "stamp_location": {
       const { lat, lng } = validateCoord(args.lat, args.lng);
-      const stamp = {
+      const stamp = signStamp({
         id: `gs_${crypto.randomBytes(8).toString("hex")}`,
         robotId: ROBOT_ID,
         lat,
@@ -253,10 +293,7 @@ function handleTool(name: string, args: any): any {
         label: args.label ? String(args.label).slice(0, 200) : null,
         timestamp: new Date().toISOString(),
         nonce: crypto.randomBytes(16).toString("hex"),
-        signature: "",
-      };
-      const payload = `${stamp.id}|${stamp.robotId}|${stamp.lat}|${stamp.lng}|${stamp.alt}|${stamp.timestamp}|${stamp.nonce}`;
-      stamp.signature = hmacSign(payload);
+      }, SIGNER);
       if (proofs.length >= 100000) proofs.shift();
       proofs.push(stamp);
       saveDb("proofs", proofs);
@@ -266,8 +303,8 @@ function handleTool(name: string, args: any): any {
     case "verify_stamp": {
       const stamp = proofs.find((p: any) => p.id === args.stampId);
       if (!stamp) return { content: [{ type: "text", text: `Stamp ${args.stampId} not found` }], isError: true };
-      const payload = `${stamp.id}|${stamp.robotId}|${stamp.lat}|${stamp.lng}|${stamp.alt}|${stamp.timestamp}|${stamp.nonce}`;
-      const valid = hmacVerify(payload, stamp.signature);
+      const check = verifyStamp(stamp as Stamp, VERIFIER);
+      const valid = check.valid;
       const age = Date.now() - new Date(stamp.timestamp).getTime();
       return {
         content: [{
@@ -275,6 +312,9 @@ function handleTool(name: string, args: any): any {
           text: JSON.stringify({
             stampId: stamp.id,
             valid,
+            alg: check.alg,
+            keyId: stamp.keyId ?? null,
+            reason: check.reason ?? null,
             robotId: stamp.robotId,
             location: { lat: stamp.lat, lng: stamp.lng, alt: stamp.alt },
             timestamp: stamp.timestamp,
@@ -317,23 +357,22 @@ function handleTool(name: string, args: any): any {
     case "proof_chain": {
       const stamps = args.stampIds.map((id: string) => proofs.find((p: any) => p.id === id)).filter(Boolean);
       if (stamps.length < 2) return { content: [{ type: "text", text: "Need at least 2 valid stamps for a chain" }], isError: true };
-      const chain = {
+      const base = {
         id: `chain_${crypto.randomBytes(8).toString("hex")}`,
         robotId: ROBOT_ID,
         stamps: stamps.map((s: any) => s.id),
         totalDistanceKm: 0,
         segments: [] as any[],
         timestamp: new Date().toISOString(),
-        signature: "",
       };
       for (let i = 1; i < stamps.length; i++) {
         const dist = haversineKm(stamps[i - 1].lat, stamps[i - 1].lng, stamps[i].lat, stamps[i].lng);
         const timeDelta = new Date(stamps[i].timestamp).getTime() - new Date(stamps[i - 1].timestamp).getTime();
-        chain.segments.push({ from: stamps[i - 1].id, to: stamps[i].id, distanceKm: Math.round(dist * 1000) / 1000, timeMs: timeDelta });
-        chain.totalDistanceKm += dist;
+        base.segments.push({ from: stamps[i - 1].id, to: stamps[i].id, distanceKm: Math.round(dist * 1000) / 1000, timeMs: timeDelta });
+        base.totalDistanceKm += dist;
       }
-      chain.totalDistanceKm = Math.round(chain.totalDistanceKm * 1000) / 1000;
-      chain.signature = hmacSign(`${chain.id}|${chain.stamps.join(",")}|${chain.totalDistanceKm}`);
+      base.totalDistanceKm = Math.round(base.totalDistanceKm * 1000) / 1000;
+      const chain = signStampChain(base, stamps as Stamp[], SIGNER);
       verifications.push(chain);
       saveDb("verifications", verifications);
       return { content: [{ type: "text", text: JSON.stringify(chain, null, 2) }] };
@@ -342,18 +381,23 @@ function handleTool(name: string, args: any): any {
     case "verify_proof_chain": {
       const chain = verifications.find((v: any) => v.id === args.chainId);
       if (!chain) return { content: [{ type: "text", text: `Chain ${args.chainId} not found` }], isError: true };
-      const expectedSig = hmacSign(`${chain.id}|${chain.stamps.join(",")}|${chain.totalDistanceKm}`);
-      const chainValid = expectedSig === chain.signature;
-      const stampResults = chain.stamps.map((id: string) => {
-        const s = proofs.find((p: any) => p.id === id);
-        if (!s) return { id, valid: false, reason: "not found" };
-        const payload = `${s.id}|${s.robotId}|${s.lat}|${s.lng}|${s.alt}|${s.timestamp}|${s.nonce}`;
-        return { id, valid: hmacSign(payload) === s.signature };
-      });
+      const result = verifyStampChain(
+        chain as StampChain,
+        (id: string) => proofs.find((p: any) => p.id === id) as Stamp | undefined,
+        VERIFIER,
+      );
       return {
         content: [{
           type: "text",
-          text: JSON.stringify({ chainId: chain.id, chainValid, stamps: stampResults, totalDistanceKm: chain.totalDistanceKm }, null, 2),
+          text: JSON.stringify({
+            chainId: chain.id,
+            chainValid: result.chainValid,
+            alg: result.alg,
+            reason: result.reason ?? null,
+            merkleRoot: chain.merkleRoot ?? null,
+            stamps: result.stamps,
+            totalDistanceKm: chain.totalDistanceKm,
+          }, null, 2),
         }],
       };
     }
@@ -361,8 +405,7 @@ function handleTool(name: string, args: any): any {
     case "spatial_settle": {
       const stamp = proofs.find((p: any) => p.id === args.stampId);
       if (!stamp) return { content: [{ type: "text", text: `Stamp ${args.stampId} not found` }], isError: true };
-      const payload = `${stamp.id}|${stamp.robotId}|${stamp.lat}|${stamp.lng}|${stamp.alt}|${stamp.timestamp}|${stamp.nonce}`;
-      if (!hmacVerify(payload, stamp.signature)) {
+      if (!verifyStamp(stamp as Stamp, VERIFIER).valid) {
         return { content: [{ type: "text", text: "Settlement rejected: stamp signature invalid (possible tampering)" }], isError: true };
       }
       const amount = validateAmount(args.amount);
@@ -439,10 +482,46 @@ function handleTool(name: string, args: any): any {
             totalMemories: spatialMemories.length,
             totalSettlements: settlements.length,
             totalChains: verifications.length,
+            signing: SIGNING_KEY ? { alg: "Ed25519", keyId: SIGNING_KEY.keyId } : { alg: "HMAC-SHA256" },
             lastLocation: lastStamp ? { lat: lastStamp.lat, lng: lastStamp.lng, timestamp: lastStamp.timestamp } : null,
           }, null, 2),
         }],
       };
+    }
+
+    case "export_public_key": {
+      const keyring = loadProvenanceKeyring(PERSIST_DIR);
+      const keys = keyring.map(k => ({
+        status: k.status,
+        keyId: k.keyId,
+        sha256Fingerprint: publicKeyFingerprint(k.publicKey),
+        jwk: exportPublicKeyJwk(k.publicKey),
+        pem: exportPublicKeyPem(k.publicKey),
+      }));
+      return {
+        content: [{
+          type: "text",
+          text: JSON.stringify({
+            robotId: ROBOT_ID,
+            signing: SIGNING_MODE,
+            currentKeyId: SIGNING_KEY?.keyId ?? null,
+            jwks: { keys: keys.map(k => ({ ...k.jwk, status: k.status })) },
+            keys,
+            note: keys.length === 0 ? "No Ed25519 key yet (server is in legacy HMAC mode)." : undefined,
+          }, null, 2),
+        }],
+      };
+    }
+
+    case "export_receipt": {
+      if (args.chainId) {
+        const chain = verifications.find((v: any) => v.id === args.chainId);
+        if (!chain) return { content: [{ type: "text", text: `Chain ${args.chainId} not found` }], isError: true };
+        return { content: [{ type: "text", text: JSON.stringify(stampChainReceipt(chain as StampChain), null, 2) }] };
+      }
+      const stamp = proofs.find((p: any) => p.id === args.stampId);
+      if (!stamp) return { content: [{ type: "text", text: `Stamp ${args.stampId} not found` }], isError: true };
+      return { content: [{ type: "text", text: JSON.stringify(stampReceipt(stamp as Stamp), null, 2) }] };
     }
 
     case "distance_between": {

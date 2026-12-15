@@ -1,7 +1,8 @@
 /**
  * Camera abstraction layer
  * Supports Luxonis OAK-D, RealSense, ZED, and simulated cameras
- * Handles frame capture, depth fusion, and HMAC signing at capture time
+ * Handles frame capture, depth fusion, and signing at capture time
+ * (HMAC-SHA256 always; Ed25519 as well when a signing key is supplied)
  */
 import type {
   CameraConfig,
@@ -12,6 +13,8 @@ import type {
   StereoConfig,
 } from '../types/index.js';
 import { signFrame, generateNonce } from '../utils/crypto.js';
+import type { ProvenanceKey } from '../provenance/keys.js';
+import { signFrameEd25519 } from '../provenance/frames.js';
 import { stereoDepth } from '../utils/math.js';
 
 /** Camera driver interface — implement per hardware */
@@ -28,7 +31,9 @@ export interface CameraDriver {
  * Frame capture pipeline with integrity guarantees
  *
  * Security properties:
- * - Every frame is HMAC-SHA256 signed at capture time
+ * - Every frame is HMAC-SHA256 signed at capture time (shared secret: internal integrity)
+ * - With a signingKey, every frame is also Ed25519-signed (pixel/depth digests,
+ *   pose, time, sequence): verifiable by third parties with the public key only
  * - Monotonic sequence numbers detect frame drops/injection
  * - Timestamps are validated against system clock (±50ms tolerance)
  */
@@ -41,6 +46,7 @@ export class FrameCapture {
     private readonly driver: CameraDriver,
     private readonly config: CameraConfig,
     private readonly hmacSecret: string,
+    private readonly signingKey?: ProvenanceKey,
   ) {
     if (!hmacSecret || hmacSecret.length < 32) {
       throw new Error('HMAC secret must be at least 32 characters');
@@ -97,6 +103,9 @@ export class FrameCapture {
       sequenceNumber: this.sequenceNumber,
     };
 
+    if (this.signingKey) {
+      return { ...frame, signature: signFrameEd25519(frame, this.signingKey) };
+    }
     return frame;
   }
 
@@ -125,11 +134,12 @@ export class DualCameraSystem {
     private readonly fovealConfig: CameraConfig,
     private readonly peripheralConfig: CameraConfig,
     private readonly hmacSecret: string,
+    private readonly signingKey?: ProvenanceKey,
   ) {}
 
   async initialize(): Promise<void> {
-    this.foveal = new FrameCapture(this.fovealDriver, this.fovealConfig, this.hmacSecret);
-    this.peripheral = new FrameCapture(this.peripheralDriver, this.peripheralConfig, this.hmacSecret);
+    this.foveal = new FrameCapture(this.fovealDriver, this.fovealConfig, this.hmacSecret, this.signingKey);
+    this.peripheral = new FrameCapture(this.peripheralDriver, this.peripheralConfig, this.hmacSecret, this.signingKey);
     await Promise.all([
       this.foveal.initialize(),
       this.peripheral.initialize(),

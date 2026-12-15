@@ -24,6 +24,8 @@ import type {
   FrameIntegrity,
 } from '../types/index.js';
 import { verifyFrame, sha256 } from '../utils/crypto.js';
+import { verifyFrameSignature } from '../provenance/frames.js';
+import type { PublicKeyInput } from '../provenance/keys.js';
 import { vec3Distance } from '../utils/math.js';
 
 // ============================================================
@@ -432,9 +434,15 @@ export class FrameIntegrityChecker {
   private replayDetector: ReplayDetector;
   private patchDetector: AdversarialPatchDetector;
 
+  /**
+   * @param frameVerifyKey Optional Ed25519 public key (or keyring). When set,
+   *   every frame must carry a valid Ed25519 signature from it; a missing or
+   *   invalid one is a critical threat (fail closed, blocks signature stripping).
+   */
   constructor(
     private readonly hmacSecret: string,
     fps: number = 30,
+    private readonly frameVerifyKey?: PublicKeyInput | readonly PublicKeyInput[],
   ) {
     this.replayDetector = new ReplayDetector(fps);
     this.patchDetector = new AdversarialPatchDetector();
@@ -478,6 +486,22 @@ export class FrameIntegrityChecker {
         timestamp: Date.now(),
         mitigationApplied: true,
       });
+    }
+
+    // 1b. Ed25519 frame signature (only when a verify key is configured)
+    if (this.frameVerifyKey !== undefined) {
+      const ed = verifyFrameSignature(frame, this.frameVerifyKey);
+      if (!ed.valid) {
+        threats.push({
+          type: 'mitm' as ThreatType,
+          severity: 'critical' as ThreatSeverity,
+          confidence: 0.99,
+          details: `Ed25519 frame signature check failed: ${ed.reason ?? 'invalid'}.`,
+          frameId: frame.id,
+          timestamp: Date.now(),
+          mitigationApplied: true,
+        });
+      }
     }
 
     // 2. Replay detection

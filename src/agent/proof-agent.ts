@@ -21,10 +21,12 @@ import path from 'node:path';
 import Anthropic from '@anthropic-ai/sdk';
 import type { ContentBlock, MessageParam, Tool, ToolUseBlock, ToolResultBlockParam } from '@anthropic-ai/sdk/resources/messages.js';
 
-import type { CameraFrame, Pose, SpatialProof } from '../types/index.js';
+import type { CameraFrame, CameraIntrinsics, Pose, SpatialProof, SplatScene } from '../types/index.js';
 import {
-  generateSpatialProof,
-} from '../verification/spatial-proof.js';
+  verifyAgainstReferenceMap,
+  type ReferenceMapProvider,
+} from '../verification/reference-verify.js';
+import type { LpipsOptions } from '../verification/lpips.js';
 import {
   ProofChain,
   hashProof,
@@ -34,6 +36,8 @@ import {
 } from '../antispoofing/detector.js';
 import type { ThreatDetection } from '../types/index.js';
 import { generateNonce } from '../utils/crypto.js';
+import { loadOrCreateProvenanceKey, type ProvenanceKey } from '../provenance/keys.js';
+import { signSpatialProof } from '../provenance/spatial-proof.js';
 
 // ============================================================
 // PUBLIC TYPES
@@ -48,6 +52,15 @@ export interface ProofAgentOptions {
   /** HMAC signing secret (min 32 chars). */
   hmacSecret: string;
   /**
+   * Ed25519 key that signs each spatial proof (third-party verifiable).
+   * Defaults to the persisted key in `persistDir` (created on first use).
+   * Set `signing: 'hmac'` for legacy HMAC-only proofs.
+   */
+  signingKey?: ProvenanceKey;
+  signing?: 'ed25519' | 'hmac';
+  /** Directory for the persisted Ed25519 key (default GRIDSTAMP_PERSIST_DIR, else ~/.gridstamp). */
+  persistDir?: string;
+  /**
    * Caller-provided sensor reader. The agent calls this whenever it invokes
    * the read_sensor tool. In production, wire this to your camera driver.
    * In tests, inject a mock that returns synthetic frames.
@@ -58,6 +71,19 @@ export interface ProofAgentOptions {
    * Defaults to { position: {x:0,y:0,z:0}, orientation: {w:1,x:0,y:0,z:0} }.
    */
   expectedPose?: Pose;
+  /**
+   * Stored Gaussian-splat map(s) of the operating area. The expected view is
+   * rendered from this map at `expectedPose` and compared with the captured
+   * frame. Without a map covering `expectedPose`, verify_spatial_proof returns
+   * passed=false with verification "no_reference_map" (no self-verification).
+   */
+  referenceMap?: ReferenceMapProvider | SplatScene;
+  /** Intrinsics of the camera behind `sensorReader`. Required when `referenceMap` is set. */
+  intrinsics?: CameraIntrinsics;
+  /** Render/compare width in pixels (default 160). */
+  renderWidth?: number;
+  /** Real-LPIPS configuration (onnxruntime-node, optional). `false` = approximation only. */
+  lpips?: LpipsOptions | false;
   /**
    * Path for the append-only NDJSON audit log.
    * Defaults to ./proof-audit.ndjson (relative to process.cwd()).
@@ -119,6 +145,8 @@ at the claimed location by running a cryptographic pipeline:
 
 ## What counts as valid
 - Spatial proof PASSES when the composite score >= 0.75 AND no critical spoofing threats exist.
+- If verify_spatial_proof reports verification = "no_reference_map", nothing was compared:
+  the spatial proof FAILED → status = "fail" (unless spoofing was detected).
 - Any critical-severity spoofing threat overrides a passing spatial score → status = "spoofing_detected".
 - A failed spatial proof with no spoofing signals → status = "fail".
 - A passing spatial proof with no critical threats → status = "pass".
@@ -237,6 +265,10 @@ export async function runProofAgent(options: ProofAgentOptions): Promise<Attesta
     timestamp: Date.now(),
   };
 
+  const signingKey: ProvenanceKey | undefined = options.signing === 'hmac'
+    ? undefined
+    : (options.signingKey ?? loadOrCreateProvenanceKey(options.persistDir));
+
   const client = new Anthropic({ apiKey: apiKey ?? process.env['ANTHROPIC_API_KEY'] });
 
   // In-memory state shared across tool calls within one agent run
@@ -274,32 +306,24 @@ export async function runProofAgent(options: ProofAgentOptions): Promise<Attesta
       return JSON.stringify({ error: `Frame ${args.frame_id} not found. Call read_sensor first.` });
     }
 
-    // Build an "expected render" from the frame itself — in production this
-    // would come from long-term memory 3DGS. This is the bridge point callers
-    // can override by providing a richer sensorReader.
-    const expectedRender = {
-      rgb: frame.rgb,
-      depth: frame.depth ?? new Float32Array(0),
-      width: frame.width,
-      height: frame.height,
-      pose: expectedPose,
-      renderTimeMs: 0,
-    };
-
+    // Render the expected view from the stored splat map at the claimed pose.
+    // No map -> failing proof marked 'no_reference_map' (never self-verified).
     const prevHash = chain.tipHash;
 
-    const proof = generateSpatialProof(
+    const unsigned = await verifyAgainstReferenceMap({
       robotId,
-      expectedPose,
+      claimedPose: expectedPose,
       frame,
-      expectedRender,
-      'agent-merkle-root',
-      [],
+      referenceMap: options.referenceMap,
+      intrinsics: options.intrinsics,
       hmacSecret,
-      undefined,
-      undefined,
-      prevHash,
-    );
+      renderWidth: options.renderWidth,
+      lpips: options.lpips,
+      prevProofHash: prevHash,
+    });
+    // Sign the final proof (including verification mode / map id / note);
+    // failed and no_reference_map proofs are signed too.
+    const proof = signingKey ? signSpatialProof(unsigned, signingKey) : unsigned;
 
     proofStore.set(proof.id, proof);
 
@@ -309,8 +333,13 @@ export async function runProofAgent(options: ProofAgentOptions): Promise<Attesta
       composite: proof.metrics.composite,
       ssim: proof.metrics.ssim,
       lpips: proof.metrics.lpips,
-      depth_mae: proof.metrics.depthMAE,
+      lpips_method: proof.metrics.lpipsMethod,
+      depth_mae: Number.isFinite(proof.metrics.depthMAE) ? proof.metrics.depthMAE : null,
+      verification: proof.verification,
+      reference_map_id: proof.referenceMapId ?? null,
+      note: proof.verificationNote ?? null,
       location: args.expected_location,
+      signed: proof.provenance ? { alg: proof.provenance.alg, key_id: proof.provenance.kid } : { alg: 'HMAC-SHA256' },
     });
   }
 
@@ -371,15 +400,22 @@ export async function runProofAgent(options: ProofAgentOptions): Promise<Attesta
       }
     }
 
-    const confidence = typeof args.metadata['composite'] === 'number'
-      ? args.metadata['composite']
-      : 0;
+    // The proof, not the model, decides pass/fail: a failed (or unverified)
+    // spatial proof can never be attested as 'pass', and the recorded
+    // confidence is the proof's own composite score.
+    const status: AttestationResult['status'] =
+      args.status === 'pass' && (!proof || !proof.passed) ? 'fail' : args.status;
+    const confidence = proof
+      ? proof.metrics.composite
+      : typeof args.metadata['composite'] === 'number'
+        ? args.metadata['composite']
+        : 0;
 
     // PostToolUse hook — append to audit log synchronously
     const auditEntry: AuditLogEntry = {
       proofId: args.proof_id,
       robotId,
-      status: args.status,
+      status,
       confidence,
       spoofingSignals,
       timestamp: Date.now(),
@@ -391,7 +427,7 @@ export async function runProofAgent(options: ProofAgentOptions): Promise<Attesta
 
     // Store result for the caller
     finalResult = {
-      status: args.status,
+      status,
       proofId: args.proof_id,
       confidence,
       spoofingSignals,
@@ -402,7 +438,7 @@ export async function runProofAgent(options: ProofAgentOptions): Promise<Attesta
     return JSON.stringify({
       success: true,
       proof_id: args.proof_id,
-      status: args.status,
+      status,
       chain_length: chainLength,
       audit_log: auditLogPath,
     });
@@ -453,10 +489,12 @@ export async function runProofAgent(options: ProofAgentOptions): Promise<Attesta
                 chain_length?: number;
               };
               if (parsed.status && parsed.proof_id) {
+                const parsedProof = proofStore.get(parsed.proof_id);
                 finalResult = {
-                  status: parsed.status,
+                  // Same rule as write_attestation: only a passed proof can yield 'pass'.
+                  status: parsed.status === 'pass' && (!parsedProof || !parsedProof.passed) ? 'fail' : parsed.status,
                   proofId: parsed.proof_id,
-                  confidence: parsed.confidence ?? 0,
+                  confidence: parsedProof ? parsedProof.metrics.composite : (parsed.confidence ?? 0),
                   spoofingSignals: parsed.spoofing_signals ?? [],
                   auditTrailPath: auditLogPath,
                   chainLength: parsed.chain_length ?? chain.length,
