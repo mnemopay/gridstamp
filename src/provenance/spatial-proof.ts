@@ -3,11 +3,13 @@
  *
  * The legacy HMAC `proof.signature` covers only id, robotId, timestamp, nonce,
  * passed, composite, Merkle root, frame id and prevProofHash; it does NOT cover
- * the claimed pose or the other metrics, and anyone who can check it can forge
- * it. The Ed25519 `proof.provenance` signature covers the whole evidentiary
- * content of the proof: claimed pose, every metric, pass/fail, Merkle data,
- * chain link, the captured frame (digests + its own signature) and the expected
- * render (digests + pose).
+ * the claimed pose, the other metrics or the verification mode, and anyone who
+ * can check it can forge it. The Ed25519 `proof.provenance` signature covers
+ * the whole evidentiary content of the proof: claimed pose, every metric and
+ * lpipsMethod, pass/fail, verification mode, reference map id and note, Merkle
+ * data, chain link, the captured frame (digests + its own signature) and the
+ * expected render (digests + pose). Sign the FINAL proof, after
+ * verifyAgainstReferenceMap has set verification/referenceMapId/note.
  */
 import type { RenderedView, SpatialProof, ProvenanceSignature } from '../types/index.js';
 import { jsonNumber } from './canonical.js';
@@ -38,7 +40,18 @@ export interface SpatialProofPayload {
   nonce: string;
   passed: boolean;
   claimedPose: PosePayload;
-  metrics: { ssim: number | string; lpips: number | string; depthMAE: number | string; composite: number | string };
+  metrics: {
+    ssim: number | string;
+    lpips: number | string;
+    depthMAE: number | string;
+    composite: number | string;
+    /** Which metric produced `lpips` (null on proofs that predate the field). */
+    lpipsMethod: string | null;
+  };
+  /** What the frame was verified against: 'reference_map' | 'no_reference_map' | 'caller_supplied' (null if absent). */
+  verification: string | null;
+  referenceMapId: string | null;
+  verificationNote: string | null;
   memoryMerkleRoot: string;
   merkleProof: string[];
   hardwareAttestation: string | null;
@@ -76,7 +89,11 @@ export function spatialProofPayload(proof: SpatialProof): SpatialProofPayload {
       lpips: jsonNumber(proof.metrics.lpips),
       depthMAE: jsonNumber(proof.metrics.depthMAE),
       composite: jsonNumber(proof.metrics.composite),
+      lpipsMethod: proof.metrics.lpipsMethod ?? null,
     },
+    verification: proof.verification ?? null,
+    referenceMapId: proof.referenceMapId ?? null,
+    verificationNote: proof.verificationNote ?? null,
     memoryMerkleRoot: proof.memoryMerkleRoot,
     merkleProof: [...proof.merkleProof],
     hardwareAttestation: proof.hardwareAttestation ?? null,

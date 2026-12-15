@@ -10,6 +10,13 @@
  *   4. The output is a structured AttestationResult: status, confidence score,
  *      spoofing signals, and a pointer to the immutable audit log.
  *   5. Run: npm run example:agent  (requires ANTHROPIC_API_KEY in env)
+ *
+ * NOTE: this example passes no reference map, so verify_spatial_proof has
+ * nothing to compare the frame against and the attestation is "fail"
+ * (verification: "no_reference_map"). In production pass
+ * `referenceMap` (e.g. loadSplatScene(readFileSync('site.ply'))) and the
+ * camera `intrinsics`; the expected view is then rendered from the map at
+ * `expectedPose` and compared with the captured frame.
  */
 
 import crypto from 'node:crypto';
