@@ -25,6 +25,7 @@ import {
   GridCellSystem,
 } from '../../src/memory/place-cells.js';
 import { ShortTermMemory } from '../../src/memory/spatial-memory.js';
+import { rawHeapMB, retainedHeapMB } from './heap.js';
 import type {
   CameraFrame,
   Pose,
@@ -137,12 +138,11 @@ function percentile(arr: number[], p: number): number {
   return sorted[idx]!;
 }
 
-function heapMB(): number {
-  if (typeof process !== 'undefined' && process.memoryUsage) {
-    return process.memoryUsage().heapUsed / (1024 * 1024);
-  }
-  return 0;
-}
+/**
+ * Max retained-memory growth (MB, measured after forced GC; see ./heap.ts).
+ * Legitimately retained at the end: ~300K latency samples + shared place/grid cells, a few MB.
+ */
+const RETAINED_GROWTH_BUDGET_MB = 32;
 
 interface RobotResult {
   ops: { see: number; remember: number; verify: number; navigate: number; settle: number };
@@ -286,7 +286,8 @@ describe('GridStamp 300K Fleet Stress Test', () => {
   it(
     'executes 300,000 operations across 100 concurrent robots with full security guarantees',
     async () => {
-      const heapBefore = heapMB();
+      const heapBeforeRaw = rawHeapMB();
+      const heapBefore = retainedHeapMB();
       const wallStart = performance.now();
 
       const placeCells = new PlaceCellPopulation(1.5);
@@ -299,8 +300,12 @@ describe('GridStamp 300K Fleet Stress Test', () => {
       const results = await Promise.all(robotPromises);
 
       const wallElapsed = performance.now() - wallStart;
-      const heapAfter = heapMB();
+      // Raw heapUsed (garbage included) is logged for diagnosis only.
+      // Assertions use post-GC retained memory; `results` is still live here.
+      const heapAfterRaw = rawHeapMB();
+      const heapAfter = retainedHeapMB();
       const heapGrowth = heapAfter / Math.max(heapBefore, 1);
+      const retainedGrowthMB = heapAfter - heapBefore;
 
       let totalSee = 0, totalRemember = 0, totalVerify = 0, totalNavigate = 0, totalSettle = 0;
       let totalReplayAttempts = 0, totalReplayCaught = 0;
@@ -352,7 +357,8 @@ describe('GridStamp 300K Fleet Stress Test', () => {
       console.log(`  Latency (sampled 1:15):  p50=${p50.toFixed(3)}ms  p95=${p95.toFixed(3)}ms  p99=${p99.toFixed(3)}ms`);
       console.log(`  Security:  replay ${totalReplayCaught}/${totalReplayAttempts} (${replayRate}%)  adv ${totalAdversarialCaught}/${totalAdversarialAttempts} (${advRate}%)`);
       console.log(`  Chains:    ${chainsValid}/${ROBOT_COUNT} valid, ${totalChainLinks.toLocaleString()} links`);
-      console.log(`  Heap:      ${heapBefore.toFixed(1)}MB → ${heapAfter.toFixed(1)}MB (${heapGrowth.toFixed(2)}x)`);
+      console.log(`  Heap:      retained ${heapBefore.toFixed(1)}MB → ${heapAfter.toFixed(1)}MB (+${retainedGrowthMB.toFixed(1)}MB, ${heapGrowth.toFixed(2)}x, after GC)`);
+      console.log(`  Old metric (no GC): ${heapBeforeRaw.toFixed(1)}MB → ${heapAfterRaw.toFixed(1)}MB (${(heapAfterRaw / Math.max(heapBeforeRaw, 1)).toFixed(2)}x, garbage included)`);
       console.log('================================================================');
 
       expect(totalOps).toBeGreaterThanOrEqual(300_000);
@@ -362,6 +368,7 @@ describe('GridStamp 300K Fleet Stress Test', () => {
       expect(totalAdversarialAttempts).toBeGreaterThan(0);
       expect(chainsValid).toBe(ROBOT_COUNT);
       expect(heapGrowth).toBeLessThan(6.0);
+      expect(retainedGrowthMB).toBeLessThan(RETAINED_GROWTH_BUDGET_MB);
       expect(opsPerSec).toBeGreaterThan(200);
       expect(p99).toBeLessThan(500);
     },

@@ -20,7 +20,7 @@
  *   6. Replay attacks: 5% of frames replayed, 100% detection required
  *   7. Memory consolidation: 100 robots writing short-term simultaneously
  *   8. Anti-spoofing adversarial: 2% tampered frames, 100% fail-closed
- *   9. Memory pressure: heap leak detection (fail if >2x growth)
+ *   9. Memory pressure: heap leak detection (post-GC retained growth)
  *  10. Settlement with spatial proof: 20,000 gated settlements
  *  11. Place cell population: 100 robots, O(n) lookup verification
  *  12. Grid cell coherence: same location = same code across restarts
@@ -30,7 +30,7 @@
  *   - 100% HMAC tamper detection rate (fail-closed)
  *   - 0 proof chain breaks
  *   - Completes within 300s
- *   - Heap growth < 2x (no leaks)
+ *   - Retained heap (measured after forced GC) grows < 4x and < 32 MB
  */
 
 import { describe, it, expect } from 'vitest';
@@ -51,6 +51,7 @@ import {
   GridCellSystem,
 } from '../../src/memory/place-cells.js';
 import { ShortTermMemory, MidTermMemory } from '../../src/memory/spatial-memory.js';
+import { rawHeapMB, retainedHeapMB } from './heap.js';
 import type {
   CameraFrame,
   Pose,
@@ -212,13 +213,12 @@ function percentile(arr: number[], p: number): number {
   return sorted[idx]!;
 }
 
-/** Get heap usage in MB */
-function heapMB(): number {
-  if (typeof process !== 'undefined' && process.memoryUsage) {
-    return process.memoryUsage().heapUsed / (1024 * 1024);
-  }
-  return 0;
-}
+/**
+ * Max retained-heap growth (MB, measured after forced GC) over the 200K run.
+ * Legitimately retained at the end: ~200K latency samples + shared place/grid
+ * cells, ~4-5 MB measured. Retaining every generated proof measured +126 MB.
+ */
+const RETAINED_GROWTH_BUDGET_MB = 32;
 
 // ============================================================
 // ROBOT WORKER — runs one robot's full operation mix
@@ -432,7 +432,8 @@ describe('GridStamp 200K Fleet Stress Test', () => {
   it(
     'executes 200,000 operations across 100 concurrent robots with full security guarantees',
     async () => {
-      const heapBefore = heapMB();
+      const heapBeforeRaw = rawHeapMB();
+      const heapBefore = retainedHeapMB();
       const wallStart = performance.now();
 
       // Shared spatial infrastructure (place cells + grid cells cover a 200x200m area)
@@ -452,8 +453,13 @@ describe('GridStamp 200K Fleet Stress Test', () => {
       const results = await Promise.all(robotPromises);
 
       const wallElapsed = performance.now() - wallStart;
-      const heapAfter = heapMB();
+      // Raw (garbage included) is logged for diagnosis only; assertions use
+      // the post-GC retained figure. `results` is still live here, so
+      // anything the library kept reachable is counted.
+      const heapAfterRaw = rawHeapMB();
+      const heapAfter = retainedHeapMB();
       const heapGrowth = heapAfter / Math.max(heapBefore, 1);
+      const retainedGrowthMB = heapAfter - heapBefore;
 
       // ── Aggregate results ──
       let totalOps = 0;
@@ -526,9 +532,10 @@ describe('GridStamp 200K Fleet Stress Test', () => {
       console.log(`    Total chain links:   ${totalChainLinks.toLocaleString()}`);
       console.log('');
       console.log('  Memory:');
-      console.log(`    Heap before:         ${heapBefore.toFixed(1)} MB`);
-      console.log(`    Heap after:          ${heapAfter.toFixed(1)} MB`);
-      console.log(`    Growth factor:       ${heapGrowth.toFixed(2)}x`);
+      console.log(`    Retained before:     ${heapBefore.toFixed(1)} MB (after GC)`);
+      console.log(`    Old metric (no GC):  ${heapBeforeRaw.toFixed(1)} MB -> ${heapAfterRaw.toFixed(1)} MB (${(heapAfterRaw / Math.max(heapBeforeRaw, 1)).toFixed(2)}x, garbage included)`);
+      console.log(`    Retained after:      ${heapAfter.toFixed(1)} MB (after GC)`);
+      console.log(`    Retained growth:     +${retainedGrowthMB.toFixed(1)} MB, ${heapGrowth.toFixed(2)}x`);
       console.log('================================================================');
       console.log('');
 
@@ -548,9 +555,11 @@ describe('GridStamp 200K Fleet Stress Test', () => {
       // All proof chains valid
       expect(chainsValid).toBe(ROBOT_COUNT);
 
-      // Memory: heap growth < 4x during 200K ops (generous for GC pressure;
-      // the dedicated leak detection test below uses a tighter controlled cycle)
+      // Memory: retained heap (after forced GC) must not grow. Raw heapUsed is
+      // NOT used: it includes uncollected garbage and swung between ~1.5x and
+      // 6x run to run (GC timing, parallel test load) with no leak present.
       expect(heapGrowth).toBeLessThan(4.0);
+      expect(retainedGrowthMB).toBeLessThan(RETAINED_GROWTH_BUDGET_MB);
 
       // Throughput: must sustain > 200 ops/sec even on CI
       expect(opsPerSec).toBeGreaterThan(200);
@@ -919,7 +928,7 @@ describe('GridStamp 200K Fleet Stress Test', () => {
   );
 
   // ── MEMORY PRESSURE: leak detection ───────────────────────
-  it('does not leak memory under sustained load (heap growth < 2x)', () => {
+  it('does not leak memory under sustained load (retained growth < 16 MB)', () => {
     // Warm up: run a few cycles first so JIT and initial allocations stabilize
     for (let w = 0; w < 5; w++) {
       const warmup = new ShortTermMemory(50, 5_000);
@@ -929,9 +938,10 @@ describe('GridStamp 200K Fleet Stress Test', () => {
       }
     }
 
-    // Force GC if available, then take baseline AFTER warmup
-    if (global.gc) global.gc();
-    const heapStart = heapMB();
+    // Baseline AFTER warmup, measured after a forced GC. (This used to be
+    // `if (global.gc) global.gc()`, which never ran: vitest workers do not
+    // expose gc, so the check compared raw heap including garbage.)
+    const heapStart = retainedHeapMB();
 
     // Sustained allocation and release cycle
     const CYCLES = 50;
@@ -947,17 +957,16 @@ describe('GridStamp 200K Fleet Stress Test', () => {
       expect(stm.count).toBeLessThanOrEqual(100);
     }
 
-    if (global.gc) global.gc();
-    const heapEnd = heapMB();
+    const heapEnd = retainedHeapMB();
     // Measure absolute growth in MB rather than ratio (ratio is noisy when baseline is small)
     const growthMB = heapEnd - heapStart;
     const growthRatio = heapEnd / Math.max(heapStart, 1);
 
     console.log(`  Memory pressure: ${heapStart.toFixed(1)} MB -> ${heapEnd.toFixed(1)} MB (+${growthMB.toFixed(1)} MB, ${growthRatio.toFixed(2)}x)`);
-    // After warmup, 50 cycles of alloc/release should not cause unbounded growth.
-    // Allow up to 200MB absolute growth (generous for 10K frames with crypto ops).
-    // The ratio check catches true leaks where heap doubles from the post-warmup baseline.
-    expect(growthMB).toBeLessThan(200);
+    // Every ShortTermMemory here is dropped after its cycle, so post-GC growth
+    // should be ~0. 10K frames are ~17 MB of rgb/depth buffers (counted via
+    // arrayBuffers), so a leak of the frames themselves exceeds this budget.
+    expect(growthMB).toBeLessThan(16);
   });
 });
 
