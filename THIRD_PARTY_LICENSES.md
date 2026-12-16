@@ -31,7 +31,7 @@ What GridStamp *does* contain:
   centuries (Gauss, 1809) and is common mathematical knowledge.
 
 - **A CPU forward-pass splat renderer** (`src/render/splat-renderer.ts`, added
-  after 1.4.4) that renders the expected view used for proof-of-location. It was
+  in 2.0.0) that renders the expected view used for proof-of-location. It was
   written from scratch in TypeScript from the published algorithm (Kerbl et al.
   2023; EWA splatting, Zwicker et al. 2001): project each Gaussian with the
   perspective Jacobian, sort by depth, alpha-composite front to back,
