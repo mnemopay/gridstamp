@@ -10,7 +10,7 @@ GridStamp is the evidence layer. Every operation produces a tamper-evident spati
 
 ### What is measured
 
-**Proof-of-location (after 1.4.4, currently unreleased).** The expected view is rendered from a stored Gaussian-splat map at the *claimed* pose and compared with the captured frame. Measured on a synthetic 928-Gaussian room (`tests/verification/reference-verify.test.ts`, `tests/verification/lpips.test.ts`), frame captured with 1 cm / 0.3° pose error and sensor noise, 160x120:
+**Proof-of-location (2.0.0).** The expected view is rendered from a stored Gaussian-splat map at the *claimed* pose and compared with the captured frame. Measured on a synthetic 928-Gaussian room (`tests/verification/reference-verify.test.ts`, `tests/verification/lpips.test.ts`), frame captured with 1 cm / 0.3° pose error and sensor noise, 160x120:
 
 | Claim checked against the map | SSIM | LPIPS (AlexNet, ONNX) | Depth MAE | Composite | Result |
 |---|---|---|---|---|---|
