@@ -1,1 +1,21 @@
 export { OccupancyGrid, aStarPath, rrtStarPath, planPath } from './pathfinding.js';
+export {
+  checkGeofences,
+  validateGeofence,
+  signedDistanceToFence,
+  signedDistanceToPolygon,
+  StubMapProvider,
+  planRoute,
+  remainingRoute,
+  NoRouteError,
+  type Geofence,
+  type GeofenceShape,
+  type FenceRelation,
+  type GeofenceResult,
+  type GeofenceCheck,
+  type MapProvider,
+  type StubObstacle,
+  type RoutePlanOptions,
+  type RouteWaypoint,
+  type Route,
+} from './geo-nav.js';

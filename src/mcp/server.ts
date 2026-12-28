@@ -48,6 +48,8 @@ import {
   exportPublicKeyPem,
   publicKeyFingerprint,
 } from "../provenance/keys.js";
+import { GPS_TOOLS, GpsToolSession } from "./gps-tools.js";
+import type { LocationProof } from "../positioning/location-proof.js";
 
 // Propagates the verified portal API key from the Express auth layer down into
 // the MCP request handler so we can log per-tool usage without threading extra
@@ -88,6 +90,17 @@ let spatialMemories = loadDb("memories");
 let proofs = loadDb("proofs");
 let settlements = loadDb("settlements");
 let verifications = loadDb("verifications");
+
+// GPS layer: fused positioning, geofences, routing, signed location proofs.
+// One positioning state per server process (= per robot id).
+const gps = new GpsToolSession({
+  robotId: ROBOT_ID,
+  signingKey: SIGNING_KEY,
+  persist: {
+    load: () => loadDb("location-proofs") as LocationProof[],
+    save: (p: LocationProof[]) => saveDb("location-proofs", p),
+  },
+});
 
 // ─── Tool definitions ───────────────────────────────────────────────────────
 
@@ -253,6 +266,7 @@ const TOOLS = [
       required: ["lat1", "lng1", "lat2", "lng2"],
     },
   },
+  ...GPS_TOOLS,
 ];
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
@@ -529,8 +543,11 @@ function handleTool(name: string, args: any): any {
       return { content: [{ type: "text", text: JSON.stringify({ distanceKm: Math.round(km * 1000) / 1000, distanceM: Math.round(km * 1000) }, null, 2) }] };
     }
 
-    default:
-      return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
+    default: {
+      // GPS tools; prove_location with visual: true is asynchronous.
+      return gps.handleAsync(name, args).then(r =>
+        r ?? { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true });
+    }
   }
 }
 
@@ -550,7 +567,7 @@ function createServer() {
     const start = Date.now();
     let result: any;
     try {
-      result = handleTool(name, args || {});
+      result = await handleTool(name, args || {});
     } catch (e: any) {
       result = { content: [{ type: "text", text: `Error: ${e.message}` }], isError: true };
     }

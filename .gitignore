@@ -12,6 +12,8 @@ coverage/
 .DS_Store
 Thumbs.db
 *.log
+# Real receiver captures used as test fixtures (UBX/NMEA logs), not runtime logs
+!tests/fixtures/gnss/*.log
 *.pid
 *.seed
 .npm

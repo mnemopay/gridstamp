@@ -34,6 +34,10 @@
       "import": "./dist/navigation/index.js",
       "types": "./dist/navigation/index.d.ts"
     },
+    "./positioning": {
+      "import": "./dist/positioning/index.js",
+      "types": "./dist/positioning/index.d.ts"
+    },
     "./verification": {
       "import": "./dist/verification/index.js",
       "types": "./dist/verification/index.d.ts"
@@ -65,7 +69,8 @@
     "typecheck": "tsc --noEmit",
     "clean": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\"",
     "prepublishOnly": "npm run clean && npm run build && npm run test",
-    "example:agent": "tsx examples/agent-proof-of-presence.ts"
+    "example:agent": "tsx examples/agent-proof-of-presence.ts",
+    "example:gps": "tsx examples/gps-navigation.ts"
   },
   "publishConfig": {
     "access": "public"

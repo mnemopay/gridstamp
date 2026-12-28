@@ -1,0 +1,3 @@
+# Real receiver captures used as test fixtures: raw bytes (UBX binary mixed with
+# NMEA text). Never convert line endings.
+tests/fixtures/gnss/*.log -text

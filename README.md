@@ -108,6 +108,29 @@ Maps load from SPZ (v4 ZSTD and legacy v2/v3 gzip) and standard 3DGS `.ply`. SPZ
 
 **Not covered yet:** view-dependent colour (SH degree 1 and up), lens distortion, threshold calibration on real captures, and frames without depth (depth MAE then counts as 0). The verification mode and LPIPS method are not part of the legacy HMAC payload (`passed` and the composite score are); the Ed25519 signature covers all of them, plus the reference map id, the verification note and the expected render's digests.
 
+## GPS layer for robots and AI agents (experimental)
+
+> **Experimental.** The API and the integrity defaults may change between minor releases. Spoofing detection is measured on synthetic spoofing replayed over real receiver logs, not on a live attack. It is a consistency check across sensors, not a certified integrity monitor, so don't use it as the sole safety control for a vehicle.
+
+`gridstamp/positioning` answers *where am I*: it fuses GNSS fixes, odometry and local anchors (UWB, landmarks) with a Kalman filter. Every estimate comes with a 95% accuracy radius and an integrity verdict (`nominal`, `degraded`, `suspect` or `unavailable`). GNSS fixes go through the same `LocationSpoofDetector` used for proof-of-presence, then an innovation gate and a GNSS-vs-odometry drift test. `gridstamp/navigation` adds geofences and 2D A* routing with ETA (the obstacle map is pluggable, and no external map API is called). `createLocationProof` signs the fused estimate as a chained, Ed25519 `location-fix` receipt that `gridstamp-verify` checks offline. The MCP server exposes `locate`, `navigate_to`, `geofence_set`, `geofence_check`, `prove_location`, `report_gnss_fix` and `report_odometry`.
+
+```typescript
+import { Positioning, createLocationProof } from 'gridstamp/positioning';
+
+const gps = new Positioning();
+gps.addGnssFix({ timestamp: Date.now(), lat, lon, alt, horizontalAccuracy: 2.5 });
+gps.addOdometry({ timestamp: Date.now(), velocity: { x: vEast, y: vNorth, z: 0 } });
+const est = gps.estimate(); // est.accuracy.horizontal95, est.integrity.status
+```
+
+Run `npm run example:gps` for an end-to-end demo with no keys or network.
+
+The integrity defaults are calibrated on real receiver logs replayed against survey-grade ground truth. The logs are UrbanNav Hong Kong (u-blox F9P and M8T, Pixel 4) and Google's MTV u-blox F9K drive. On the clean F9P, Pixel 4 and F9K logs there were zero unjustified alarms. The M8T, whose reported accuracy is 16x optimistic, raised 9 unjustified alarms out of 60 over 5 runs. The 95% radius covered the truth on 5 of 6 logs. Parsers for NMEA, u-blox UBX (including the receiver's own spoofing and jamming flags) and Android GnssLogger ship with a replay harness (`scripts/gnss-replay.ts`).
+
+`proveLocationWithVisual` checks the camera against the stored map at the fused pose. It signs that check together with the location proof, cross-linked: a slow drift that fools GNSS and odometry is caught there as `suspect`.
+
+Software cannot make a GNSS receiver more accurate. Without an independent sensor, a slow spoofing drift still goes undetected. See [docs/GPS-DESIGN.md](docs/GPS-DESIGN.md) for the design, the measured numbers and the limits, and [docs/GPS-DATA.md](docs/GPS-DATA.md) for the datasets.
+
 ## Trust Tiers
 
 Robots earn trust through verified operations, similar to a credit score:
@@ -203,7 +226,8 @@ C2PA signs with an X.509 certificate chain. `scripts/gen-c2pa-test-cert.sh` crea
 gridstamp                    # Full SDK
 gridstamp/perception         # Camera + depth
 gridstamp/memory             # Spatial memory + place/grid cells
-gridstamp/navigation         # Pathfinding
+gridstamp/navigation         # Pathfinding, geofences, geo routing
+gridstamp/positioning        # GNSS/odometry fusion, integrity, WGS84/ENU, location proofs
 gridstamp/verification       # Spatial proofs, reference-map verification, LPIPS, settlements
 gridstamp/render             # CPU splat renderer + SPZ / PLY loaders
 gridstamp/antispoofing       # Threat detection

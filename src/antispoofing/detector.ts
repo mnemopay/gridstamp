@@ -587,9 +587,28 @@ export class LocationSpoofDetector {
    * Returns threats found (empty = clean, or no pose to assess).
    */
   check(frame: CameraFrame): ThreatDetection[] {
-    const threats: ThreatDetection[] = [];
     const pose = frame.pose;
-    if (!pose) return threats; // nothing to assess
+    if (!pose) return []; // nothing to assess
+    return this.checkPosition(pose.position, pose.timestamp, frame.id);
+  }
+
+  /**
+   * Same kinematic checks on a bare position claim, without a camera frame.
+   * Used by the positioning layer (src/positioning/) to screen raw GNSS fixes,
+   * expressed in a local metric frame (ENU metres), before they reach the filter.
+   *
+   * @param position   position in a metric frame (metres)
+   * @param timestamp  time of the position claim (Unix ms)
+   * @param id         optional id reported as `frameId` on threats (e.g. a fix id)
+   */
+  checkPosition(
+    position: { x: number; y: number; z: number },
+    timestamp: number,
+    id?: string,
+  ): ThreatDetection[] {
+    const threats: ThreatDetection[] = [];
+    const pose = { position, timestamp };
+    const frame = { id };
 
     if (this.lastPose === null) {
       this.lastPose = { position: pose.position, timestamp: pose.timestamp };
