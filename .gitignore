@@ -34,3 +34,8 @@ mcp-publisher.tar.gz
 benchmark/longmemeval/results/
 proof-audit.ndjson
 gtm/
+# Internal / marketing material: never commit to this public repo
+marketing/
+outreach/
+_drafts/
+status.md
