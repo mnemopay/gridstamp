@@ -108,7 +108,9 @@ Maps load from SPZ (v4 ZSTD and legacy v2/v3 gzip) and standard 3DGS `.ply`. SPZ
 
 **Not covered yet:** view-dependent colour (SH degree 1 and up), lens distortion, threshold calibration on real captures, and frames without depth (depth MAE then counts as 0). The verification mode and LPIPS method are not part of the legacy HMAC payload (`passed` and the composite score are); the Ed25519 signature covers all of them, plus the reference map id, the verification note and the expected render's digests.
 
-## GPS layer for robots and AI agents (preview)
+## GPS layer for robots and AI agents (experimental)
+
+> **Experimental.** The API and the integrity defaults may change between minor releases. Spoofing detection is measured on synthetic spoofing replayed over real receiver logs, not on a live attack. It is a consistency check across sensors, not a certified integrity monitor, so don't use it as the sole safety control for a vehicle.
 
 `gridstamp/positioning` answers *where am I*: it fuses GNSS fixes, odometry and local anchors (UWB, landmarks) with a Kalman filter. Every estimate comes with a 95% accuracy radius and an integrity verdict (`nominal`, `degraded`, `suspect` or `unavailable`). GNSS fixes go through the same `LocationSpoofDetector` used for proof-of-presence, then an innovation gate and a GNSS-vs-odometry drift test. `gridstamp/navigation` adds geofences and 2D A* routing with ETA (the obstacle map is pluggable, and no external map API is called). `createLocationProof` signs the fused estimate as a chained, Ed25519 `location-fix` receipt that `gridstamp-verify` checks offline. The MCP server exposes `locate`, `navigate_to`, `geofence_set`, `geofence_check`, `prove_location`, `report_gnss_fix` and `report_odometry`.
 
