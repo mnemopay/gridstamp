@@ -97,6 +97,22 @@ describe('LocationSpoofDetector', () => {
     expect(d.check(makeFrame(3, 2000, { x: 5000, y: 0, z: 0 }))).toHaveLength(0);
   });
 
+  it('checkPosition applies the same gate to bare position claims (GNSS fixes)', () => {
+    const d = new LocationSpoofDetector();
+    expect(d.checkPosition({ x: 0, y: 0, z: 0 }, 0, 'fix-1')).toHaveLength(0);
+    const threats = d.checkPosition({ x: 1000, y: 0, z: 0 }, 1000, 'fix-2');
+    expect(threats.some(t => t.type === 'location-spoof' && t.severity === 'critical')).toBe(true);
+    expect(threats[0]!.frameId).toBe('fix-2');
+  });
+
+  it('check(frame) and checkPosition() share kinematic history', () => {
+    const d = new LocationSpoofDetector();
+    d.checkPosition({ x: 0, y: 0, z: 0 }, 0);
+    const threats = d.check(makeFrame(1, 1000, { x: 1000, y: 0, z: 0 }));
+    expect(threats.some(t => t.severity === 'critical' && /Teleport/i.test(t.details))).toBe(true);
+    expect(threats[0]!.frameId).toBe('frame-1');
+  });
+
   it('respects custom thresholds', () => {
     const d = new LocationSpoofDetector(5); // maxSpeed 5 m/s
     d.check(makeFrame(1, 0, { x: 0, y: 0, z: 0 }));

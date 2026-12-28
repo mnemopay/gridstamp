@@ -27,10 +27,11 @@ export type ReceiptType =
   | 'chain-head'
   | 'stamp'
   | 'stamp-chain'
-  | 'image-evidence';
+  | 'image-evidence'
+  | 'location-fix';
 
 export const RECEIPT_TYPES: readonly ReceiptType[] = [
-  'frame', 'spatial-proof', 'chain-head', 'stamp', 'stamp-chain', 'image-evidence',
+  'frame', 'spatial-proof', 'chain-head', 'stamp', 'stamp-chain', 'image-evidence', 'location-fix',
 ];
 
 export const RECEIPT_FORMAT = 'gridstamp-receipt/v1' as const;

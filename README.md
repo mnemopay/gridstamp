@@ -108,6 +108,21 @@ Maps load from SPZ (v4 ZSTD and legacy v2/v3 gzip) and standard 3DGS `.ply`. SPZ
 
 **Not covered yet:** view-dependent colour (SH degree 1 and up), lens distortion, threshold calibration on real captures, and frames without depth (depth MAE then counts as 0). The verification mode and LPIPS method are not part of the legacy HMAC payload (`passed` and the composite score are); the Ed25519 signature covers all of them, plus the reference map id, the verification note and the expected render's digests.
 
+## GPS layer for robots and AI agents (preview)
+
+`gridstamp/positioning` answers *where am I*: it fuses GNSS fixes, odometry and local anchors (UWB, landmarks) with a Kalman filter. Every estimate comes with a 95% accuracy radius and an integrity verdict (`nominal`, `degraded`, `suspect` or `unavailable`). GNSS fixes go through the same `LocationSpoofDetector` used for proof-of-presence, then an innovation gate and a GNSS-vs-odometry drift test. `gridstamp/navigation` adds geofences and 2D A* routing with ETA (the obstacle map is pluggable, and no external map API is called). `createLocationProof` signs the fused estimate as a chained, Ed25519 `location-fix` receipt that `gridstamp-verify` checks offline. The MCP server exposes `locate`, `navigate_to`, `geofence_set`, `geofence_check`, `prove_location`, `report_gnss_fix` and `report_odometry`.
+
+```typescript
+import { Positioning, createLocationProof } from 'gridstamp/positioning';
+
+const gps = new Positioning();
+gps.addGnssFix({ timestamp: Date.now(), lat, lon, alt, horizontalAccuracy: 2.5 });
+gps.addOdometry({ timestamp: Date.now(), velocity: { x: vEast, y: vNorth, z: 0 } });
+const est = gps.estimate(); // est.accuracy.horizontal95, est.integrity.status
+```
+
+Run `npm run example:gps` for an end-to-end demo with no keys or network. The numbers come from a simulator with white noise and have not been calibrated on real receiver logs. Software cannot make a GNSS receiver more accurate, and a slow spoofing drift goes undetected unless an independent sensor contradicts it. See [docs/GPS-DESIGN.md](docs/GPS-DESIGN.md) for the design, the measured numbers and the limits.
+
 ## Trust Tiers
 
 Robots earn trust through verified operations, similar to a credit score:
@@ -203,7 +218,8 @@ C2PA signs with an X.509 certificate chain. `scripts/gen-c2pa-test-cert.sh` crea
 gridstamp                    # Full SDK
 gridstamp/perception         # Camera + depth
 gridstamp/memory             # Spatial memory + place/grid cells
-gridstamp/navigation         # Pathfinding
+gridstamp/navigation         # Pathfinding, geofences, geo routing
+gridstamp/positioning        # GNSS/odometry fusion, integrity, WGS84/ENU, location proofs
 gridstamp/verification       # Spatial proofs, reference-map verification, LPIPS, settlements
 gridstamp/render             # CPU splat renderer + SPZ / PLY loaders
 gridstamp/antispoofing       # Threat detection

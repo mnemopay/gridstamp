@@ -1,5 +1,29 @@
 # Changelog
 
+## [Unreleased]
+
+### Added: GPS layer for robots and AI agents (preview)
+- `gridstamp/positioning`: `Positioning` fuses GNSS fixes, ENU odometry and local anchor
+  fixes (UWB, BLE, Wi-Fi, cell, visual landmark) with a constant-velocity Kalman filter.
+  Each estimate reports a 95% radius and an integrity status (`nominal`, `degraded`,
+  `suspect` or `unavailable`) with flags. GNSS integrity checks: the kinematic gate,
+  innovation-gate exclusion (99.9%) and alarm (99.999% or repeated), a GNSS-vs-odometry
+  drift test, and re-acquisition that is reported rather than silent.
+- WGS84 / ECEF / ENU transforms, `LocalFrame`, and `SiteFrame` (per-site map frame, fit
+  from control points).
+- Signed location proofs: the new receipt type `location-fix` (Ed25519, hash-chained),
+  plus `createLocationProof`, `verifyLocationProof` and `verifyLocationChain`;
+  `gridstamp-verify` summarises them.
+- `gridstamp/navigation`: geofences (circle or polygon, keep-in or keep-out) checked
+  against the accuracy radius; `planRoute` (2D A* on `OccupancyGrid`, line-of-sight
+  smoothing, ETA); `remainingRoute`; and a pluggable `MapProvider` with a local
+  `StubMapProvider`.
+- MCP tools: `locate`, `navigate_to`, `geofence_set`, `geofence_check`, `prove_location`,
+  `report_gnss_fix` and `report_odometry`.
+- `LocationSpoofDetector.checkPosition()` applies the kinematic gate to bare position
+  claims. `check(frame)` delegates to it, and its behaviour is unchanged.
+- `examples/gps-navigation.ts` (`npm run example:gps`) and `docs/GPS-DESIGN.md`.
+
 ## [2.0.0] - 2026-12-16
 
 ### BREAKING

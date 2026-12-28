@@ -70,6 +70,7 @@ export * from './perception/index.js';
 export * from './memory/index.js';
 export type { ElephantMemoryConfig } from './memory/elephant-memory.js';
 export * from './navigation/index.js';
+export * from './positioning/index.js';
 export * from './verification/index.js';
 export * from './antispoofing/index.js';
 export * from './gamification/index.js';
