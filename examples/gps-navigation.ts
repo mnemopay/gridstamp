@@ -47,7 +47,9 @@ const gps = new Positioning({ origin: ORIGIN });
 const proofs: LocationProof[] = [];
 const prove = (label: string) => {
   const est = gps.estimate()!;
-  proofs.push(createLocationProof(est, { robotId, key, label, requiredAccuracy: 5, prev: proofs[proofs.length - 1] ?? null }));
+  // 8 m: with a 3 m receiver the honest 95% radius is ~5.5 m, because part of
+  // real GNSS error is time-correlated and does not average away (GPS-DESIGN 5.1).
+  proofs.push(createLocationProof(est, { robotId, key, label, requiredAccuracy: 8, prev: proofs[proofs.length - 1] ?? null }));
   const p = proofs[proofs.length - 1]!.payload;
   console.log(`  proof #${proofs.length} "${label}": passed=${p.passed} integrity=${p.integrity.status} r95=${p.accuracy.horizontal95.toFixed(2)} m`);
 };
@@ -122,4 +124,4 @@ console.log(`  chain: ${JSON.stringify(verifyLocationChain(wire, publicKeyPem))}
 wire[2]!.payload.passed = true; // tamper: pretend the drop-off proof passed
 console.log(`  after editing proof #3: ${JSON.stringify(verifyLocationChain(wire, publicKeyPem))}`);
 console.log('\nNote: the drop-off proof is passed=false because GNSS was spoofed. The signature proves what the robot');
-console.log('asserted and when; pair it with a map-based spatial proof (verifySpatial) to show the camera agrees.');
+console.log('asserted and when; proveLocationWithVisual adds a cross-linked map-based spatial proof to show the camera agrees.');

@@ -544,9 +544,9 @@ function handleTool(name: string, args: any): any {
     }
 
     default: {
-      const gpsResult = gps.handle(name, args);
-      if (gpsResult) return gpsResult;
-      return { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true };
+      // GPS tools; prove_location with visual: true is asynchronous.
+      return gps.handleAsync(name, args).then(r =>
+        r ?? { content: [{ type: "text", text: `Unknown tool: ${name}` }], isError: true });
     }
   }
 }
@@ -567,7 +567,7 @@ function createServer() {
     const start = Date.now();
     let result: any;
     try {
-      result = handleTool(name, args || {});
+      result = await handleTool(name, args || {});
     } catch (e: any) {
       result = { content: [{ type: "text", text: `Error: ${e.message}` }], isError: true };
     }

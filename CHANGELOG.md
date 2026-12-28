@@ -24,6 +24,44 @@
   claims. `check(frame)` delegates to it, and its behaviour is unchanged.
 - `examples/gps-navigation.ts` (`npm run example:gps`) and `docs/GPS-DESIGN.md`.
 
+### Added: real-log calibration and a visual backstop (GPS layer, slice 2)
+- Log parsers (`gridstamp/positioning`):
+  - NMEA 0183: GGA, RMC, GSA and GST, with checksums, malformed-line counting,
+    midnight rollover and two-digit years.
+  - u-blox UBX: NAV-PVT, NAV-STATUS spoofDetState, and MON-HW / MON-RF jamming
+    (including 20-byte "compact" blocks), with Fletcher checksums, resync,
+    length guards and weekly iTOW rollover.
+  - Android GnssLogger `Fix` rows (v1.4 and v3 headers).
+- `replay()` measures a log against ground truth: error, 95% coverage, alarm
+  timeline, and justified vs unjustified alarms. It can apply synthetic jump or
+  drift spoofing to real fixes. `scripts/gnss-replay.ts` runs the benchmark.
+- `Positioning` accepts receiver integrity flags (`GnssFix.receiver`):
+  - spoofDetState >= 2 or a mock location gives `receiver-spoofing`, status suspect;
+  - jamming warning or critical gives `receiver-jamming`, status degraded.
+- `proveLocationWithVisual` / `verifyLocationVisualLink`: run the map-based visual
+  check at the fused pose and sign both receipts, cross-linked, with a combined
+  verdict (`confirmed` / `suspect` / `unverified`). The MCP tool `prove_location`
+  gains `visual: true` when the session has a camera and map configured.
+- `docs/GPS-DATA.md`: datasets, licences and checksums. Test fixtures are small
+  excerpts of UrbanNav (MIT), gpsd (BSD-2), pyubx2 (BSD-3) and Google GPS
+  Measurement Tools (Apache-2.0) logs.
+
+### Changed: integrity defaults calibrated on real logs
+- New `gnssCorrelatedFactor` (default 0.7): the correlated share of GNSS error is
+  added to the reported radius, the gates and the drift test. On real logs the
+  white-noise model's 95% radius covered the truth only 0-27% of the time once
+  odometry was fused.
+- The drift-test gate is now 99.9% (was 99.999%), and its window restarts after a
+  GNSS gap.
+- New `holdOnConflict` (default on): after an alarm while odometry is fresh, GNSS
+  is not fused until 3 consecutive fixes agree, under the variance frozen at the
+  alarm.
+- Net effect on the clean F9P, Pixel 4 and F9K logs: 0 unjustified alarms. The
+  slice-1 settings raised 3-15 per 5 runs on the F9P / Pixel 4 logs. The M8T,
+  whose reported accuracy is 16x optimistic, still raises 9 of 60. The trade-off is
+  that slow drifts are flagged later. For the slice-1 behaviour, pass
+  `SLICE1_POSITIONING.positioning`.
+
 ## [2.0.0] - 2026-12-16
 
 ### BREAKING

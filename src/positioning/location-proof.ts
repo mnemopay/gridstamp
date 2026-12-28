@@ -56,6 +56,29 @@ export interface LocationFixPayload {
   readonly spatialProofHash: string | null;
   /** Optional free-text label (e.g. "dock B7"). */
   readonly label: string | null;
+  /**
+   * Present only when a map-based visual check ran at the fused pose (see
+   * visual-backstop.ts). Absent on plain proofs, so their payloads are unchanged.
+   */
+  readonly visual?: LocationVisualSummary;
+}
+
+/** The visual cross-check recorded inside a location proof. */
+export interface LocationVisualSummary {
+  /** confirmed: the camera agrees within the 95% radius; suspect: it does not, or GNSS integrity is suspect; unverified: no map / not comparable. */
+  readonly verdict: 'confirmed' | 'suspect' | 'unverified';
+  /** Id of the linked Ed25519-signed spatial proof. Its hash is `spatialProofHash`. */
+  readonly spatialProofId: string;
+  readonly referenceMapId: string | null;
+  /** Did the frame match the map view rendered at the fused pose itself? */
+  readonly passedAtFusedPose: boolean;
+  /** Composite score of the signed spatial proof. */
+  readonly composite: number;
+  /** Horizontal distance (m) from the fused pose to the best matching pose found, null if none matched. */
+  readonly offsetM: number | null;
+  /** Radius (m) searched for a matching view (the 95% radius, or more if asked). */
+  readonly searchedRadiusM: number;
+  readonly reasons: readonly string[];
 }
 
 export type LocationProof = SignedReceipt<LocationFixPayload>;
@@ -67,6 +90,8 @@ export interface CreateLocationProofOptions {
   readonly requiredAccuracy?: number;
   readonly prev?: LocationProof | null;
   readonly spatialProofHash?: string;
+  /** Visual cross-check summary. A 'suspect' verdict makes `passed` false. */
+  readonly visual?: LocationVisualSummary;
   readonly label?: string;
   /** Override the id / nonce (tests). */
   readonly id?: string;
@@ -94,7 +119,8 @@ export function createLocationProof(est: PositionEstimate, opts: CreateLocationP
   const required = opts.requiredAccuracy ?? 10;
   if (!(required > 0)) throw new Error('requiredAccuracy must be > 0');
   const status = est.integrity.status;
-  const passed = (status === 'nominal' || status === 'degraded') && est.accuracy.horizontal95 <= required;
+  const passed = (status === 'nominal' || status === 'degraded') && est.accuracy.horizontal95 <= required
+    && opts.visual?.verdict !== 'suspect';
   const payload: LocationFixPayload = {
     v: 1,
     id: opts.id ?? `loc_${randomBytes(8).toString('hex')}`,
@@ -122,6 +148,15 @@ export function createLocationProof(est: PositionEstimate, opts: CreateLocationP
     prevFixHash: opts.prev ? hashLocationProof(opts.prev) : null,
     spatialProofHash: opts.spatialProofHash ?? null,
     label: opts.label ? opts.label.slice(0, 200) : null,
+    ...(opts.visual ? {
+      visual: {
+        ...opts.visual,
+        composite: round(opts.visual.composite, 4),
+        offsetM: opts.visual.offsetM === null ? null : round(opts.visual.offsetM, 3),
+        searchedRadiusM: round(opts.visual.searchedRadiusM, 3),
+        reasons: opts.visual.reasons.map(r => r.slice(0, 300)),
+      },
+    } : {}),
   };
   return createReceipt('location-fix', payload, opts.key);
 }

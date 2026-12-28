@@ -121,7 +121,13 @@ gps.addOdometry({ timestamp: Date.now(), velocity: { x: vEast, y: vNorth, z: 0 }
 const est = gps.estimate(); // est.accuracy.horizontal95, est.integrity.status
 ```
 
-Run `npm run example:gps` for an end-to-end demo with no keys or network. The numbers come from a simulator with white noise and have not been calibrated on real receiver logs. Software cannot make a GNSS receiver more accurate, and a slow spoofing drift goes undetected unless an independent sensor contradicts it. See [docs/GPS-DESIGN.md](docs/GPS-DESIGN.md) for the design, the measured numbers and the limits.
+Run `npm run example:gps` for an end-to-end demo with no keys or network.
+
+The integrity defaults are calibrated on real receiver logs replayed against survey-grade ground truth. The logs are UrbanNav Hong Kong (u-blox F9P and M8T, Pixel 4) and Google's MTV u-blox F9K drive. On the clean F9P, Pixel 4 and F9K logs there were zero unjustified alarms. The M8T, whose reported accuracy is 16x optimistic, raised 9 unjustified alarms out of 60 over 5 runs. The 95% radius covered the truth on 5 of 6 logs. Parsers for NMEA, u-blox UBX (including the receiver's own spoofing and jamming flags) and Android GnssLogger ship with a replay harness (`scripts/gnss-replay.ts`).
+
+`proveLocationWithVisual` checks the camera against the stored map at the fused pose. It signs that check together with the location proof, cross-linked: a slow drift that fools GNSS and odometry is caught there as `suspect`.
+
+Software cannot make a GNSS receiver more accurate. Without an independent sensor, a slow spoofing drift still goes undetected. See [docs/GPS-DESIGN.md](docs/GPS-DESIGN.md) for the design, the measured numbers and the limits, and [docs/GPS-DATA.md](docs/GPS-DATA.md) for the datasets.
 
 ## Trust Tiers
 

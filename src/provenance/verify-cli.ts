@@ -51,7 +51,11 @@ function summarise(receipt: SignedReceipt): Record<string, unknown> {
     case 'image-evidence':
       return { robotId: p.robotId, captureTime: p.captureTime, imageSha256: p.imageSha256, note: 'not C2PA' };
     case 'location-fix':
-      return { robotId: p.robotId, fixId: p.id, timestamp: p.timestamp, lat: p.lat, lon: p.lon, horizontal95: p.accuracy?.horizontal95, integrity: p.integrity?.status, passed: p.passed, prevFixHash: p.prevFixHash };
+      return {
+        robotId: p.robotId, fixId: p.id, timestamp: p.timestamp, lat: p.lat, lon: p.lon,
+        horizontal95: p.accuracy?.horizontal95, integrity: p.integrity?.status, passed: p.passed, prevFixHash: p.prevFixHash,
+        ...(p.visual ? { visualVerdict: p.visual.verdict, spatialProofHash: p.spatialProofHash } : {}),
+      };
     default:
       return {};
   }

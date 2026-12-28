@@ -8,8 +8,13 @@
  * unit-tested. One GpsToolSession = one robot's positioning state.
  */
 import type { ProvenanceKey } from '../provenance/keys.js';
+import type { CameraFrame, CameraIntrinsics, Pose, SplatScene, Vec3 } from '../types/index.js';
+import type { ReferenceMapProvider } from '../verification/reference-verify.js';
+import type { LpipsOptions } from '../verification/lpips.js';
 import { Positioning, type PositioningOptions } from '../positioning/positioning.js';
 import { createLocationProof, type LocationProof } from '../positioning/location-proof.js';
+import { proveLocationWithVisual } from '../positioning/visual-backstop.js';
+import { toSpatialProofReceipt } from '../provenance/spatial-proof.js';
 import { LocalFrame } from '../positioning/geodesy.js';
 import {
   checkGeofences,
@@ -114,12 +119,14 @@ export const GPS_TOOLS = [
   },
   {
     name: 'prove_location',
-    description: 'Sign the current fused position as a location proof (gridstamp-receipt/v1, type location-fix, Ed25519), chained to the previous proof. passed = integrity not suspect/unavailable AND 95% radius <= requiredAccuracyM. Verifiable offline with export_public_key + gridstamp-verify. It proves what the robot asserted and that it was not changed afterwards, not that the sensors were truthful.',
+    description: 'Sign the current fused position as a location proof (gridstamp-receipt/v1, type location-fix, Ed25519), chained to the previous proof. passed = integrity not suspect/unavailable AND 95% radius <= requiredAccuracyM. With visual: true it also captures a camera frame and checks it against the stored map at the fused pose (map-based visual proof-of-location), signs that spatial proof too, cross-links the two receipts and returns a combined verdict: confirmed, suspect (camera and GNSS disagree beyond the uncertainty: do not trust the position) or unverified (no map here). Verifiable offline with export_public_key + gridstamp-verify. Without visual it proves what the robot asserted, not that the sensors were truthful.',
     inputSchema: {
       type: 'object' as const,
       properties: {
         requiredAccuracyM: { ...num, description: '95% radius needed to pass, metres (default 10)' },
         label: { type: 'string', description: 'Label, e.g. "dock B7"' },
+        visual: { type: 'boolean', description: 'Also run the camera-vs-map check at the fused pose (needs a camera and reference map configured on the server)' },
+        locateBeyondM: { ...num, description: 'With visual: on disagreement, search this many metres beyond the 95% radius to estimate the offset (default 0)' },
       },
     },
   },
@@ -144,6 +151,20 @@ export interface GpsToolSessionOptions {
   readonly persist?: { load(): LocationProof[]; save(proofs: LocationProof[]): void };
   /** Clock (tests). */
   readonly now?: () => number;
+  /**
+   * Camera + reference map for prove_location's visual backstop. Without it,
+   * prove_location with visual: true returns an error (an MCP client has no
+   * camera; the robot-side process embedding this session supplies one).
+   */
+  readonly visual?: {
+    readonly captureFrame: () => CameraFrame | Promise<CameraFrame>;
+    readonly referenceMap: ReferenceMapProvider | SplatScene;
+    readonly intrinsics: CameraIntrinsics;
+    readonly hmacSecret: string;
+    /** Fused ENU position -> camera pose in the map frame (see mapPoseFromEnu). */
+    readonly toMapPose: (enu: Vec3) => Pose;
+    readonly lpips?: LpipsOptions | false;
+  };
 }
 
 const ok = (v: unknown): McpToolResult => ({ content: [{ type: 'text', text: JSON.stringify(v, null, 2) }] });
@@ -172,14 +193,65 @@ export class GpsToolSession {
     this.now = opts.now ?? Date.now;
   }
 
-  /** Handle a GPS tool call. Returns undefined if `name` is not a GPS tool. */
+  /**
+   * Handle a GPS tool call synchronously. Returns undefined if `name` is not a
+   * GPS tool. prove_location with visual: true needs `handleAsync`.
+   */
   handle(name: string, args: Record<string, unknown> = {}): McpToolResult | undefined {
     if (!GPS_TOOL_NAMES.has(name)) return undefined;
+    if (name === 'prove_location' && args.visual === true) {
+      return err('prove_location with visual: true is asynchronous; call handleAsync.');
+    }
     try {
       return this.dispatch(name as GpsToolName, args);
     } catch (e) {
       return err(`Error: ${(e as Error).message}`);
     }
+  }
+
+  /** Handle any GPS tool call, including the asynchronous visual prove_location. */
+  async handleAsync(name: string, args: Record<string, unknown> = {}): Promise<McpToolResult | undefined> {
+    if (name !== 'prove_location' || args.visual !== true) return this.handle(name, args);
+    try {
+      return await this.proveWithVisual(args);
+    } catch (e) {
+      return err(`Error: ${(e as Error).message}`);
+    }
+  }
+
+  private async proveWithVisual(a: Record<string, unknown>): Promise<McpToolResult> {
+    if (!this.opts.signingKey) return err('prove_location needs Ed25519 signing (server is in legacy HMAC mode).');
+    const v = this.opts.visual;
+    if (!v) return err('No camera / reference map is configured for this server, so visual: true is not available. Call prove_location without visual, or embed GpsToolSession with options.visual on the robot.');
+    const est = this.positioning.estimate();
+    if (!est) return err('No position yet: report a GNSS fix first.');
+    const frame = await v.captureFrame();
+    const r = await proveLocationWithVisual(est, {
+      robotId: this.opts.robotId,
+      key: this.opts.signingKey,
+      hmacSecret: v.hmacSecret,
+      frame,
+      referenceMap: v.referenceMap,
+      intrinsics: v.intrinsics,
+      toMapPose: v.toMapPose,
+      lpips: v.lpips,
+      requiredAccuracy: optFinite(a.requiredAccuracyM, 'requiredAccuracyM'),
+      locateBeyondM: optFinite(a.locateBeyondM, 'locateBeyondM'),
+      label: a.label ? String(a.label) : undefined,
+      prev: this.proofs[this.proofs.length - 1] ?? null,
+    });
+    this.proofs.push(r.location);
+    if (this.proofs.length > 100_000) this.proofs.shift();
+    this.opts.persist?.save(this.proofs);
+    return ok({
+      verdict: r.verdict,
+      reasons: r.reasons,
+      locationProof: r.location,
+      // Portable receipt (pixel digests, no pixels). Verify the pair with
+      // verifyLocationVisualLink(locationProof, spatialReceipt, publicKey).
+      spatialReceipt: toSpatialProofReceipt(r.spatial),
+      candidatesRendered: r.candidates,
+    });
   }
 
   private dispatch(name: GpsToolName, a: Record<string, unknown>): McpToolResult {
