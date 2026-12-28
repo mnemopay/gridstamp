@@ -2,7 +2,9 @@
 
 ## [Unreleased]
 
-### Added: GPS layer for robots and AI agents (preview)
+## [2.1.0] - 2026-12-28
+
+### Added: GPS layer for robots and AI agents (experimental)
 - `gridstamp/positioning`: `Positioning` fuses GNSS fixes, ENU odometry and local anchor
   fixes (UWB, BLE, Wi-Fi, cell, visual landmark) with a constant-velocity Kalman filter.
   Each estimate reports a 95% radius and an integrity status (`nominal`, `degraded`,
